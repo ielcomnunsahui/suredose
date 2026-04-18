@@ -199,7 +199,7 @@ export default function DoctorFlow() {
             <label className="text-sm font-medium">Dose per intake</label>
             <input value={dose} onChange={(e) => onChangeDose(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             {doseError && (
-              <div className="mt-2 flex items-start gap-2 rounded-lg bg-orange-100 p-2.5 text-orange-900">
+              <div className="mt-2 flex items-start gap-2 rounded-lg bg-[hsl(var(--warning-soft))] p-2.5 text-[hsl(var(--warning-strong))]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <p className="text-xs font-medium">{doseError} Re-confirm before proceeding.</p>
               </div>

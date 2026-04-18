@@ -35,6 +35,8 @@
 
     --warning: 32 95% 50%;
     --warning-foreground: 0 0% 100%;
+    --warning-soft: 36 100% 92%;
+    --warning-strong: 25 80% 28%;
 
     --destructive: 0 72% 50%;
     --destructive-foreground: 0 0% 100%;

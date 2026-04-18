@@ -185,7 +185,7 @@ export default function Dashboard() {
           <div className="sd-card">
             <p className="text-sm leading-relaxed">{selectedHelp.body}</p>
             {selectedHelp.escalate && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl bg-orange-100 p-3 text-orange-900">
+              <div className="mt-4 flex items-start gap-2 rounded-xl bg-[hsl(var(--warning-soft))] p-3 text-[hsl(var(--warning-strong))]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <p className="text-xs font-medium">If symptoms are severe, seek medical care now.</p>
               </div>
@@ -234,7 +234,7 @@ export default function Dashboard() {
   return (
     <ShellHeader title="Your treatment">
       {wasMissed && (
-        <div className="mb-4 flex items-start gap-2 rounded-xl bg-orange-100 p-3 text-orange-900">
+        <div className="mb-4 flex items-start gap-2 rounded-xl bg-[hsl(var(--warning-soft))] p-3 text-[hsl(var(--warning-strong))]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p className="text-xs font-medium">A missed dose was recorded. Your schedule has been safely adjusted.</p>
         </div>
