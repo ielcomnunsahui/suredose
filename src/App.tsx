@@ -10,7 +10,9 @@ import PatientFlow from "./pages/PatientFlow.tsx";
 import PharmacistFlow from "./pages/PharmacistFlow.tsx";
 import DoctorFlow from "./pages/DoctorFlow.tsx";
 import Dashboard from "./pages/Dashboard.tsx";
+import Auth from "./pages/Auth.tsx";
 import { TreatmentProvider } from "@/lib/treatmentStore";
+import { AuthProvider } from "@/lib/auth";
 
 const queryClient = new QueryClient();
 
@@ -19,20 +21,22 @@ const App = () => (
     <TooltipProvider>
       <Toaster />
       <Sonner />
-      <TreatmentProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<Index />} />
-            <Route path="/learn" element={<Learn />} />
-            <Route path="/patient" element={<PatientFlow />} />
-            <Route path="/pharmacist" element={<PharmacistFlow />} />
-            <Route path="/doctor" element={<DoctorFlow />} />
-            <Route path="/dashboard" element={<Dashboard />} />
-            {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </BrowserRouter>
-      </TreatmentProvider>
+      <AuthProvider>
+        <TreatmentProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/" element={<Index />} />
+              <Route path="/learn" element={<Learn />} />
+              <Route path="/auth" element={<Auth />} />
+              <Route path="/patient" element={<PatientFlow />} />
+              <Route path="/pharmacist" element={<PharmacistFlow />} />
+              <Route path="/doctor" element={<DoctorFlow />} />
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </BrowserRouter>
+        </TreatmentProvider>
+      </AuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
 );
