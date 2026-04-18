@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 interface Props {
   selected?: boolean;
   onClick?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
   className?: string;
   icon?: ReactNode;
   description?: string;
