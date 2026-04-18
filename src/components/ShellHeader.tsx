@@ -1,6 +1,8 @@
 import { ReactNode } from "react";
 import { ChevronLeft, ShieldCheck } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import LanguageSwitcher from "./LanguageSwitcher";
 
 interface Props {
   title?: string;
@@ -12,6 +14,7 @@ interface Props {
 
 export default function ShellHeader({ title, subtitle, onBack, children, step }: Props) {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   return (
     <div className="min-h-screen sd-gradient">
       <header className="mx-auto flex w-full max-w-md items-center justify-between px-5 pt-6">
@@ -31,15 +34,18 @@ export default function ShellHeader({ title, subtitle, onBack, children, step }:
         )}
         {step && (
           <span className="text-xs font-medium text-muted-foreground">
-            Step {step.current} of {step.total}
+            {t("common.step", { current: step.current, total: step.total })}
           </span>
         )}
-        <button
-          onClick={() => navigate("/")}
-          className="text-xs font-medium text-muted-foreground hover:text-foreground"
-        >
-          Exit
-        </button>
+        <div className="flex items-center gap-2">
+          <LanguageSwitcher compact />
+          <button
+            onClick={() => navigate("/")}
+            className="text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            {t("common.exit")}
+          </button>
+        </div>
       </header>
 
       <div className="sd-shell sd-fade-in" key={`${title}-${step?.current ?? 0}`}>

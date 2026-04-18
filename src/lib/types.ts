@@ -3,7 +3,7 @@
 export type Condition = "malaria" | "antibiotics" | "tb" | "hypertension" | "diabetes";
 
 export type ReminderMode = "sms" | "whatsapp" | "voice" | "alarm";
-export type Language = "english" | "pidgin" | "yoruba" | "hausa" | "igbo";
+export type Language = "en" | "pcm" | "yo" | "ha" | "ig" | "english" | "pidgin" | "yoruba" | "hausa" | "igbo" | string;
 export type PatientType = "adult" | "child";
 export type Severity = "uncomplicated" | "severe";
 

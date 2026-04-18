@@ -25,26 +25,27 @@ export async function createTreatmentCloud(input: CreateTreatmentInput) {
   const { data: userData } = await supabase.auth.getUser();
   if (!userData.user) throw new Error("Not authenticated");
 
+  const insertRow: any = {
+    activated_by: userData.user.id,
+    activator_role: input.activatorRole,
+    condition: input.drug.condition,
+    drug_name: input.drug.name,
+    drug_strength: input.drug.strength,
+    dose_per_intake: input.dosePerIntake,
+    frequency_hours: input.frequencyHours,
+    total_doses: input.totalDoses,
+    duration_days: input.durationDays,
+    patient_type: input.patientType,
+    patient_age: input.age,
+    patient_weight: input.weightKg,
+    patient_phone: input.patientPhone || null,
+    caregiver_phone: input.caregiverPhone || null,
+    schedule: input.schedule as any,
+    first_dose_at: input.firstDoseAt,
+  };
   const { data: t, error } = await supabase
     .from("treatments")
-    .insert({
-      activated_by: userData.user.id,
-      activator_role: input.activatorRole,
-      condition: input.drug.condition,
-      drug_name: input.drug.name,
-      drug_strength: input.drug.strength,
-      dose_per_intake: input.dosePerIntake,
-      frequency_hours: input.frequencyHours,
-      total_doses: input.totalDoses,
-      duration_days: input.durationDays,
-      patient_type: input.patientType,
-      patient_age: input.age,
-      patient_weight: input.weightKg,
-      patient_phone: input.patientPhone || null,
-      caregiver_phone: input.caregiverPhone || null,
-      schedule: input.schedule as unknown as object,
-      first_dose_at: input.firstDoseAt,
-    })
+    .insert(insertRow)
     .select()
     .single();
 
@@ -79,7 +80,7 @@ export async function patientUpdate(
     _phone: phone.trim(),
     _language: patch.language ?? null,
     _reminder_mode: patch.reminderMode ?? null,
-    _schedule: (patch.schedule as unknown as object) ?? null,
+    _schedule: (patch.schedule as any) ?? null,
     _first_dose_at: patch.firstDoseAt ?? null,
     _status: patch.status ?? null,
   });
