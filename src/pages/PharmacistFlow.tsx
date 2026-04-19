@@ -106,7 +106,7 @@ export default function PharmacistFlow() {
         patientType,
         age: age ? Number(age) : undefined,
         weightKg: weight ? Number(weight) : undefined,
-        patientPhone: contactPhone,
+        patientPhone: contactPhone || undefined,
         firstDoseAt: firstAt.toISOString(),
         schedule,
         activatorRole: "pharmacist",
