@@ -76,6 +76,65 @@ export type Database = {
         }
         Relationships: []
       }
+      reminder_jobs: {
+        Row: {
+          attempts: number
+          body: string
+          channel: string
+          created_at: string
+          dose_index: number
+          id: string
+          last_error: string | null
+          provider_sid: string | null
+          scheduled_at: string
+          sent_at: string | null
+          status: string
+          to_phone: string
+          treatment_id: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          body: string
+          channel: string
+          created_at?: string
+          dose_index: number
+          id?: string
+          last_error?: string | null
+          provider_sid?: string | null
+          scheduled_at: string
+          sent_at?: string | null
+          status?: string
+          to_phone: string
+          treatment_id: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          body?: string
+          channel?: string
+          created_at?: string
+          dose_index?: number
+          id?: string
+          last_error?: string | null
+          provider_sid?: string | null
+          scheduled_at?: string
+          sent_at?: string | null
+          status?: string
+          to_phone?: string
+          treatment_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reminder_jobs_treatment_id_fkey"
+            columns: ["treatment_id"]
+            isOneToOne: false
+            referencedRelation: "treatments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       treatment_codes: {
         Row: {
           code: string
@@ -272,6 +331,16 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      patient_schedule_reminders: {
+        Args: {
+          _channel: string
+          _code: string
+          _items: Json
+          _phone: string
+          _to_phone: string
+        }
+        Returns: number
       }
       patient_update_treatment: {
         Args: {
