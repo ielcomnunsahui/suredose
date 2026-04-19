@@ -1,25 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, Clock, Calendar, KeyRound, QrCode, Smartphone } from "lucide-react";
+import { CheckCircle2, Clock, Calendar, KeyRound, QrCode, Smartphone, LogOut } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import ShellHeader from "@/components/ShellHeader";
 import BigButton from "@/components/BigButton";
 import ChoiceCard from "@/components/ChoiceCard";
 import StatusBadge from "@/components/StatusBadge";
-import { DRUGS, generateCode, lookupCode } from "@/lib/mockData";
+import { DRUGS, lookupCode } from "@/lib/mockData";
 import { buildSchedule, recommendDose, validateDose } from "@/lib/scheduling";
 import { useTreatment } from "@/lib/treatmentStore";
+import { useAuth } from "@/lib/auth";
+import { createTreatmentCloud, generateUniqueCode } from "@/lib/cloud";
 import type { Drug, PatientType, Treatment } from "@/lib/types";
 import { toast } from "sonner";
 
-type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export default function PharmacistFlow() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { setTreatment } = useTreatment();
+  const { user, signOut } = useAuth();
   const [step, setStep] = useState<Step>(1);
 
-  const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
   const [drug, setDrug] = useState<Drug>(DRUGS[0]);
   const [codeMode, setCodeMode] = useState<"existing" | "generate" | null>(null);
   const [existingCode, setExistingCode] = useState("");
@@ -37,6 +40,16 @@ export default function PharmacistFlow() {
   });
   const [contactPhone, setContactPhone] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [activated, setActivated] = useState(false);
+  const [finalCode, setFinalCode] = useState("");
+
+  // Auto-pregenerate when entering generate mode
+  useEffect(() => {
+    if (codeMode === "generate" && !generatedCode) {
+      generateUniqueCode("MAL").then(setGeneratedCode).catch(() => undefined);
+    }
+  }, [codeMode, generatedCode]);
 
   const back = () => (step === 1 ? navigate("/") : setStep((s) => (s - 1) as Step));
 
@@ -53,7 +66,7 @@ export default function PharmacistFlow() {
     setFrequency(rec.frequencyHours);
     setDuration(rec.durationDays);
     setDoseError(null);
-    toast.success("Recommended dose applied");
+    toast.success(t("pharmacist.appliedRecommendation"));
   };
 
   const onChangeDose = (v: string) => {
@@ -64,222 +77,242 @@ export default function PharmacistFlow() {
   const onCodeStep = () => {
     if (codeMode === "existing") {
       const found = lookupCode(existingCode);
-      if (!found) { toast.error("Code not recognized."); return; }
-      setDrug(found.drug); setStep(4);
+      if (!found) { toast.error(t("patient.invalidCode")); return; }
+      setDrug(found.drug); setStep(3);
     } else {
-      if (!generatedCode) setGeneratedCode(generateCode("MAL"));
-      setStep(4);
+      setStep(3);
     }
   };
 
-  const activate = () => {
-    let firstAt = new Date();
-    if (firstDoseChoice === "taken" || firstDoseChoice === "schedule") firstAt = new Date(firstDoseTime);
-    const totalDoses = Math.max(1, Math.round((duration * 24) / frequency));
-    const t: Treatment = {
-      code: codeMode === "existing" ? existingCode.toUpperCase() : generatedCode,
-      condition: drug.condition, drug,
-      dosePerIntake: dose, frequencyHours: frequency, durationDays: duration, totalDoses,
-      patientType, age: age ? Number(age) : undefined, weightKg: weight ? Number(weight) : undefined,
-      contactPhone, whatsappPhone: whatsapp,
-      firstDoseAt: firstAt.toISOString(),
-      schedule: buildSchedule(totalDoses, frequency, firstAt),
-      startedVia: "pharmacist", createdAt: new Date().toISOString(),
-    };
-    if (firstDoseChoice === "taken") t.schedule[0] = { ...t.schedule[0], status: "taken", takenAt: firstAt.toISOString() };
-    setTreatment(t);
-    setStep(9);
+  const activate = async () => {
+    setBusy(true);
+    try {
+      let firstAt = new Date();
+      if (firstDoseChoice === "taken" || firstDoseChoice === "schedule") firstAt = new Date(firstDoseTime);
+      const totalDoses = Math.max(1, Math.round((duration * 24) / frequency));
+      const code = (codeMode === "existing" ? existingCode : generatedCode).toUpperCase();
+      const schedule = buildSchedule(totalDoses, frequency, firstAt);
+      if (firstDoseChoice === "taken") {
+        schedule[0] = { ...schedule[0], status: "taken", takenAt: firstAt.toISOString() };
+      }
+
+      await createTreatmentCloud({
+        drug,
+        code,
+        dosePerIntake: dose,
+        frequencyHours: frequency,
+        durationDays: duration,
+        totalDoses,
+        patientType,
+        age: age ? Number(age) : undefined,
+        weightKg: weight ? Number(weight) : undefined,
+        patientPhone: contactPhone,
+        firstDoseAt: firstAt.toISOString(),
+        schedule,
+        activatorRole: "pharmacist",
+      });
+
+      const treatment: Treatment = {
+        code, condition: drug.condition, drug,
+        dosePerIntake: dose, frequencyHours: frequency, durationDays: duration, totalDoses,
+        patientType, age: age ? Number(age) : undefined, weightKg: weight ? Number(weight) : undefined,
+        contactPhone, whatsappPhone: whatsapp,
+        firstDoseAt: firstAt.toISOString(),
+        schedule,
+        startedVia: "pharmacist", createdAt: new Date().toISOString(),
+      };
+      setTreatment(treatment);
+      setFinalCode(code);
+      setActivated(true);
+      toast.success(t("pharmacist.activated"));
+    } catch (e: any) {
+      toast.error(e?.message ?? t("pharmacist.activationFailed"));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  if (step === 1)
+  // ===== Success view =====
+  if (activated) {
     return (
-      <ShellHeader title="Pharmacist sign in" subtitle="Activate guided treatment in under a minute" onBack={back} step={{ current: 1, total: 8 }}>
-        <div className="sd-card space-y-4">
-          <div>
-            <label className="text-sm font-medium">Phone number</label>
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="080..." className="mt-2 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
+      <ShellHeader title={t("pharmacist.activated")}>
+        <div className="sd-card sd-soft text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <CheckCircle2 className="h-7 w-7" />
           </div>
-          <div>
-            <label className="text-sm font-medium">OTP</label>
-            <div className="mt-2 flex gap-2">
-              <input value={otp} onChange={(e) => setOtp(e.target.value)} placeholder="Enter code" className="h-12 flex-1 rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
-              <button type="button" onClick={() => toast.success("OTP sent (demo)")} className="rounded-xl border border-primary px-4 text-sm font-semibold text-primary">Send OTP</button>
-            </div>
+          <h2 className="mt-3 text-lg font-semibold">{t("pharmacist.guidanceLive")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("pharmacist.smsSent", { phone: contactPhone })}</p>
+          <div className="mt-4 rounded-xl bg-card p-3">
+            <div className="text-xs text-muted-foreground">{t("pharmacist.treatmentCodeShort")}</div>
+            <div className="text-xl font-bold tracking-wide text-primary">{finalCode}</div>
           </div>
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(2)} disabled={!phone}>Continue</BigButton></div>
+        <div className="mt-6 space-y-3">
+          <BigButton onClick={() => navigate("/dashboard")} variant="primary">
+            <Smartphone className="mr-2 h-5 w-5" /> {t("pharmacist.continueOnDevice")}
+          </BigButton>
+          <BigButton onClick={() => navigate("/")} variant="outline">{t("common.done")}</BigButton>
+        </div>
+      </ShellHeader>
+    );
+  }
+
+  // ===== Steps =====
+  if (step === 1)
+    return (
+      <ShellHeader title={t("pharmacist.signIn")} subtitle={t("pharmacist.signInSubtitle")} onBack={back} step={{ current: 1, total: 7 }}>
+        <div className="sd-card text-center">
+          <div className="text-xs uppercase text-muted-foreground">{t("auth.signedIn")}</div>
+          <div className="mt-1 text-sm font-semibold">{user?.email}</div>
+          <button onClick={() => signOut().then(() => navigate("/auth?role=pharmacist"))} className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+            <LogOut className="h-3.5 w-3.5" /> {t("auth.signOut")}
+          </button>
+        </div>
+        <div className="mt-6"><BigButton onClick={() => setStep(2)}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 2)
     return (
-      <ShellHeader title="Select condition and drug" subtitle="Malaria is preselected for this MVP" onBack={back} step={{ current: 2, total: 8 }}>
-        <StatusBadge tone="success">Condition: Malaria</StatusBadge>
+      <ShellHeader title={t("pharmacist.selectDrug")} subtitle={t("pharmacist.selectDrugSubtitle")} onBack={back} step={{ current: 2, total: 7 }}>
+        <StatusBadge tone="success">{t("pharmacist.conditionMalaria")}</StatusBadge>
         <div className="mt-4 space-y-2.5">
           {DRUGS.map((d) => (
             <ChoiceCard key={d.id} title={d.name} description={`${d.strength} • ${d.packSizes[0]}`} selected={drug.id === d.id} onClick={() => onSelectDrug(d)} />
           ))}
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(3)}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(3)}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 3)
     return (
-      <ShellHeader title="Treatment code" subtitle="Use existing or generate a new SureDose code" onBack={back} step={{ current: 3, total: 8 }}>
+      <ShellHeader title={t("pharmacist.treatmentCode")} subtitle={t("pharmacist.treatmentCodeSubtitle")} onBack={back} step={{ current: 3, total: 7 }}>
         <div className="space-y-2.5">
-          <ChoiceCard title="Enter existing code" description="Code printed on the pack" icon={<KeyRound className="h-5 w-5" />} selected={codeMode === "existing"} onClick={() => setCodeMode("existing")} />
-          <ChoiceCard title="Generate new code" description="Create a new SureDose code" icon={<QrCode className="h-5 w-5" />} selected={codeMode === "generate"} onClick={() => { setCodeMode("generate"); if (!generatedCode) setGeneratedCode(generateCode("MAL")); }} />
+          <ChoiceCard title={t("pharmacist.enterExisting")} description={t("pharmacist.enterExistingDesc")} icon={<KeyRound className="h-5 w-5" />} selected={codeMode === "existing"} onClick={() => setCodeMode("existing")} />
+          <ChoiceCard title={t("pharmacist.generateNew")} description={t("pharmacist.generateNewDesc")} icon={<QrCode className="h-5 w-5" />} selected={codeMode === "generate"} onClick={() => setCodeMode("generate")} />
         </div>
 
         {codeMode === "existing" && (
           <div className="sd-card mt-4">
-            <label className="text-sm font-medium">Treatment code</label>
+            <label className="text-sm font-medium">{t("pharmacist.treatmentCode")}</label>
             <input value={existingCode} onChange={(e) => setExistingCode(e.target.value)} placeholder="SD-MAL-2024" className="mt-2 h-12 w-full rounded-xl border border-input bg-background px-3 text-base uppercase focus:border-primary focus:outline-none" />
           </div>
         )}
         {codeMode === "generate" && generatedCode && (
           <div className="sd-card sd-soft mt-4 text-center">
             <QrCode className="mx-auto h-16 w-16 text-primary" />
-            <div className="mt-2 text-xs uppercase tracking-wide text-muted-foreground">New treatment code</div>
+            <div className="mt-2 text-xs uppercase tracking-wide text-muted-foreground">{t("pharmacist.newCodeLabel")}</div>
             <div className="mt-1 text-2xl font-bold tracking-wide text-primary">{generatedCode}</div>
-            <p className="mt-2 text-xs text-muted-foreground">Patient can scan or enter this code to begin</p>
+            <p className="mt-2 text-xs text-muted-foreground">{t("pharmacist.scanOrEnter")}</p>
           </div>
         )}
-        <div className="mt-6"><BigButton onClick={onCodeStep} disabled={!codeMode || (codeMode === "existing" && !existingCode)}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={onCodeStep} disabled={!codeMode || (codeMode === "existing" && !existingCode) || (codeMode === "generate" && !generatedCode)}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 4)
     return (
-      <ShellHeader title="Patient information" subtitle="Keep it minimal" onBack={back} step={{ current: 4, total: 8 }}>
+      <ShellHeader title={t("pharmacist.patientInfo")} subtitle={t("pharmacist.patientInfoSubtitle")} onBack={back} step={{ current: 4, total: 7 }}>
         <div className="grid grid-cols-2 gap-2.5">
-          <ChoiceCard title="Adult" selected={patientType === "adult"} onClick={() => setPatientType("adult")} />
-          <ChoiceCard title="Child" selected={patientType === "child"} onClick={() => setPatientType("child")} />
+          <ChoiceCard title={t("pharmacist.adult")} selected={patientType === "adult"} onClick={() => setPatientType("adult")} />
+          <ChoiceCard title={t("pharmacist.child")} selected={patientType === "child"} onClick={() => setPatientType("child")} />
         </div>
         <div className="sd-card mt-4 space-y-3">
           <div>
-            <label className="text-sm font-medium">Age (optional)</label>
+            <label className="text-sm font-medium">{t("pharmacist.age")} ({t("common.optional")})</label>
             <input value={age} onChange={(e) => setAge(e.target.value)} inputMode="numeric" className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
           <div>
-            <label className="text-sm font-medium">Weight in kg (optional)</label>
+            <label className="text-sm font-medium">{t("pharmacist.weightKg")} ({t("common.optional")})</label>
             <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(5)}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(5)}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 5)
     return (
-      <ShellHeader title="Dosage" subtitle="Standard malaria ACT dosing" onBack={back} step={{ current: 5, total: 8 }}>
+      <ShellHeader title={t("pharmacist.dosage")} subtitle={t("pharmacist.dosageSubtitle")} onBack={back} step={{ current: 5, total: 7 }}>
         <div className="sd-card sd-soft">
-          <div className="text-xs font-semibold uppercase text-primary">Recommended</div>
-          <div className="mt-1 text-base font-semibold">{drug.defaultDosePerIntake}, every {drug.defaultFrequencyHours} hours, for {drug.defaultDurationDays} days</div>
-          <button onClick={onApplyRecommendation} className="mt-3 text-sm font-semibold text-primary underline">Apply recommendation</button>
+          <div className="text-xs font-semibold uppercase text-primary">{t("pharmacist.recommended")}</div>
+          <div className="mt-1 text-base font-semibold">
+            {t("pharmacist.recommendedLine", { dose: drug.defaultDosePerIntake, freq: drug.defaultFrequencyHours, duration: drug.defaultDurationDays })}
+          </div>
+          <button onClick={onApplyRecommendation} className="mt-3 text-sm font-semibold text-primary underline">{t("pharmacist.applyRecommendation")}</button>
         </div>
 
         <div className="sd-card mt-4 space-y-3">
           <div>
-            <label className="text-sm font-medium">Dose per intake</label>
+            <label className="text-sm font-medium">{t("patient.dosePerIntake")}</label>
             <input value={dose} onChange={(e) => onChangeDose(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             {doseError && <p className="mt-2 text-xs font-medium text-destructive">⚠ {doseError}</p>}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-sm font-medium">Every (hrs)</label>
+              <label className="text-sm font-medium">{t("pharmacist.every")}</label>
               <input type="number" value={frequency} onChange={(e) => setFrequency(Number(e.target.value))} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             </div>
             <div>
-              <label className="text-sm font-medium">Duration (days)</label>
+              <label className="text-sm font-medium">{t("pharmacist.durationDays")}</label>
               <input type="number" value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             </div>
           </div>
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(6)} disabled={!!doseError}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(6)} disabled={!!doseError}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 6)
     return (
-      <ShellHeader title="First dose timing" onBack={back} step={{ current: 6, total: 8 }}>
+      <ShellHeader title={t("pharmacist.firstDoseTiming")} onBack={back} step={{ current: 6, total: 7 }}>
         <div className="space-y-2.5">
-          <ChoiceCard title="First dose already taken" icon={<CheckCircle2 className="h-5 w-5" />} selected={firstDoseChoice === "taken"} onClick={() => setFirstDoseChoice("taken")} />
-          <ChoiceCard title="Start now" icon={<Clock className="h-5 w-5" />} selected={firstDoseChoice === "now"} onClick={() => setFirstDoseChoice("now")} />
-          <ChoiceCard title="Schedule later" icon={<Calendar className="h-5 w-5" />} selected={firstDoseChoice === "schedule"} onClick={() => setFirstDoseChoice("schedule")} />
+          <ChoiceCard title={t("pharmacist.alreadyTaken")} icon={<CheckCircle2 className="h-5 w-5" />} selected={firstDoseChoice === "taken"} onClick={() => setFirstDoseChoice("taken")} />
+          <ChoiceCard title={t("pharmacist.startNow")} icon={<Clock className="h-5 w-5" />} selected={firstDoseChoice === "now"} onClick={() => setFirstDoseChoice("now")} />
+          <ChoiceCard title={t("pharmacist.scheduleLater")} icon={<Calendar className="h-5 w-5" />} selected={firstDoseChoice === "schedule"} onClick={() => setFirstDoseChoice("schedule")} />
         </div>
         {(firstDoseChoice === "taken" || firstDoseChoice === "schedule") && (
           <div className="sd-card mt-4">
-            <label className="text-sm font-medium">{firstDoseChoice === "taken" ? "Time taken" : "Start time"}</label>
+            <label className="text-sm font-medium">{firstDoseChoice === "taken" ? t("pharmacist.timeTaken") : t("pharmacist.startTime")}</label>
             <input type="datetime-local" value={firstDoseTime} onChange={(e) => setFirstDoseTime(e.target.value)} className="mt-2 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
         )}
-        <div className="mt-6"><BigButton onClick={() => setStep(7)} disabled={!firstDoseChoice}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(7)} disabled={!firstDoseChoice}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
-  if (step === 7)
+  if (step === 7) {
+    const code = codeMode === "existing" ? existingCode.toUpperCase() : generatedCode;
     return (
-      <ShellHeader title="Patient contact" subtitle="So we can send guidance" onBack={back} step={{ current: 7, total: 8 }}>
+      <ShellHeader title={t("pharmacist.review")} onBack={back} step={{ current: 7, total: 7 }}>
         <div className="sd-card space-y-3">
           <div>
-            <label className="text-sm font-medium">Phone number</label>
+            <label className="text-sm font-medium">{t("pharmacist.patientContact")}</label>
             <input value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="080..." className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
           <div>
-            <label className="text-sm font-medium">WhatsApp number (optional)</label>
+            <label className="text-sm font-medium">{t("pharmacist.whatsappOptional")}</label>
             <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(8)} disabled={!contactPhone}>Continue</BigButton></div>
-      </ShellHeader>
-    );
 
-  if (step === 8) {
-    const code = codeMode === "existing" ? existingCode.toUpperCase() : generatedCode;
-    return (
-      <ShellHeader title="Review and activate" onBack={back} step={{ current: 8, total: 8 }}>
-        <div className="sd-card space-y-3">
-          <Row label="Condition" value="Malaria" />
-          <Row label="Drug" value={drug.name} />
-          <Row label="Strength" value={drug.strength} />
-          <Row label="Patient type" value={patientType === "adult" ? "Adult" : "Child"} />
-          <Row label="Dose" value={dose} />
-          <Row label="Frequency" value={`Every ${frequency} hrs`} />
-          <Row label="Duration" value={`${duration} days`} />
-          <Row label="First dose" value={firstDoseChoice === "now" ? "Now" : firstDoseChoice === "taken" ? "Already taken" : "Scheduled"} />
-          <Row label="Contact" value={contactPhone} />
-          <Row label="Code" value={code} />
+        <div className="sd-card mt-4 space-y-3">
+          <Row label={t("patient.condition")} value="Malaria" />
+          <Row label={t("patient.drug")} value={drug.name} />
+          <Row label={t("patient.strength")} value={drug.strength} />
+          <Row label={t("patient.dosePerIntake")} value={dose} />
+          <Row label={t("patient.frequency")} value={t("patient.frequencyEvery", { hours: frequency })} />
+          <Row label={t("patient.duration")} value={t("patient.days", { count: duration })} />
+          <Row label={t("common.code")} value={code} />
         </div>
-        <div className="mt-6"><BigButton onClick={activate}>Activate treatment</BigButton></div>
+
+        <div className="mt-6"><BigButton onClick={activate} disabled={!contactPhone || busy}>{t("pharmacist.activate")}</BigButton></div>
       </ShellHeader>
     );
   }
 
-  // Success
-  const code = codeMode === "existing" ? existingCode.toUpperCase() : generatedCode;
-  return (
-    <ShellHeader title="Treatment activated">
-      <div className="sd-card sd-soft text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground">
-          <CheckCircle2 className="h-7 w-7" />
-        </div>
-        <h2 className="mt-3 text-lg font-semibold">Guidance is live</h2>
-        <p className="mt-1 text-sm text-muted-foreground">SMS sent to {contactPhone} with onboarding instructions.</p>
-        <div className="mt-4 rounded-xl bg-card p-3">
-          <div className="text-xs text-muted-foreground">Treatment code</div>
-          <div className="text-xl font-bold tracking-wide text-primary">{code}</div>
-        </div>
-      </div>
-      <div className="mt-6 space-y-3">
-        <BigButton onClick={() => navigate("/dashboard")} variant="primary">
-          <Smartphone className="mr-2 h-5 w-5" /> Continue patient setup on this device
-        </BigButton>
-        <BigButton onClick={() => navigate("/")} variant="outline">Done</BigButton>
-      </div>
-    </ShellHeader>
-  );
+  return null;
 }
 
 function Row({ label, value }: { label: string; value: string }) {
