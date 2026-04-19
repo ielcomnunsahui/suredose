@@ -11,6 +11,7 @@ import PharmacistFlow from "./pages/PharmacistFlow.tsx";
 import DoctorFlow from "./pages/DoctorFlow.tsx";
 import Dashboard from "./pages/Dashboard.tsx";
 import Auth from "./pages/Auth.tsx";
+import AdminReminders from "./pages/AdminReminders.tsx";
 import RequireAuth from "@/components/RequireAuth";
 import { TreatmentProvider } from "@/lib/treatmentStore";
 import { AuthProvider } from "@/lib/auth";
@@ -47,6 +48,14 @@ const App = () => (
                 }
               />
               <Route path="/dashboard" element={<Dashboard />} />
+              <Route
+                path="/admin/reminders"
+                element={
+                  <RequireAuth>
+                    <AdminReminders />
+                  </RequireAuth>
+                }
+              />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
