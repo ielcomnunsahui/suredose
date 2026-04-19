@@ -88,6 +88,35 @@ export async function patientUpdate(
   return rowToTreatment(data as any);
 }
 
+// ===== Patient: enqueue SMS/WhatsApp reminders =====
+export async function scheduleReminderJobs(args: {
+  code: string;
+  phone: string;
+  channel: "sms" | "whatsapp";
+  toPhone: string;
+  schedule: DoseEntry[];
+  drugName: string;
+  bodyTemplate: (n: number, drug: string) => string;
+}) {
+  const items = args.schedule
+    .filter((d) => d.status === "pending")
+    .map((d) => ({
+      dose_index: d.index,
+      scheduled_at: d.scheduledAt,
+      body: args.bodyTemplate(d.index, args.drugName),
+    }));
+  if (items.length === 0) return 0;
+  const { data, error } = await supabase.rpc("patient_schedule_reminders", {
+    _code: args.code.trim().toUpperCase(),
+    _phone: args.phone.trim(),
+    _channel: args.channel,
+    _to_phone: args.toPhone.trim(),
+    _items: items as any,
+  });
+  if (error) throw error;
+  return (data as number) ?? 0;
+}
+
 // ===== Patient: record dose event =====
 export async function recordDoseEvent(
   code: string,

@@ -9,7 +9,7 @@ import StatusBadge from "@/components/StatusBadge";
 import { lookupCode } from "@/lib/mockData";
 import { buildSchedule, formatTime } from "@/lib/scheduling";
 import { useTreatment } from "@/lib/treatmentStore";
-import { claimTreatment, patientUpdate } from "@/lib/cloud";
+import { claimTreatment, patientUpdate, scheduleReminderJobs } from "@/lib/cloud";
 import type { Drug, ReminderMode, Treatment } from "@/lib/types";
 import type { AppLang } from "@/lib/i18n";
 import { toast } from "sonner";
@@ -111,6 +111,19 @@ export default function PatientFlow() {
       schedule,
       firstDoseAt: firstAt.toISOString(),
     }).catch(() => undefined);
+    // Enqueue SMS/WhatsApp reminders if patient picked one of those channels
+    if (reminder === "sms" || reminder === "whatsapp") {
+      scheduleReminderJobs({
+        code: verifiedCode,
+        phone,
+        channel: reminder,
+        toPhone: phone,
+        schedule,
+        drugName: drug.name,
+        bodyTemplate: (n, name) =>
+          t("reminders.bodyTemplate", { defaultValue: "SureDose: time for dose {{n}} of {{drug}}. Reply TAKEN once done.", n, drug: name }),
+      }).catch(() => undefined);
+    }
     toast.success(t("patient.activated"));
     navigate("/dashboard");
   };
