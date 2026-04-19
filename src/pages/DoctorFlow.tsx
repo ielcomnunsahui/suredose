@@ -92,8 +92,8 @@ export default function DoctorFlow() {
         patientType: age && Number(age) < 12 ? "child" : "adult",
         age: age ? Number(age) : undefined,
         weightKg: weight ? Number(weight) : undefined,
-        patientPhone: contactPhone,
-        caregiverPhone,
+        patientPhone: contactPhone || undefined,
+        caregiverPhone: caregiverPhone || undefined,
         firstDoseAt: firstAt.toISOString(),
         schedule,
         activatorRole: "doctor",
@@ -303,15 +303,15 @@ export default function DoctorFlow() {
         )}
         <div className="sd-card mt-4 space-y-3">
           <div>
-            <label className="text-sm font-medium">{t("doctor.patientPhone")}</label>
-            <input value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
+            <label className="text-sm font-medium">{t("doctor.patientPhone")} <span className="text-xs text-muted-foreground">(optional — patient can bind their own)</span></label>
+            <input value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="Leave blank for patient self-bind" className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
           <div>
-            <label className="text-sm font-medium">{t("doctor.caregiverPhone")}</label>
+            <label className="text-sm font-medium">{t("doctor.caregiverPhone")} <span className="text-xs text-muted-foreground">(optional)</span></label>
             <input value={caregiverPhone} onChange={(e) => setCaregiverPhone(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
         </div>
-        <div className="mt-6"><BigButton onClick={activate} disabled={!firstDoseStatus || !contactPhone || busy}>{t("doctor.activateGuidance")}</BigButton></div>
+        <div className="mt-6"><BigButton onClick={activate} disabled={!firstDoseStatus || busy}>{busy ? "Activating..." : t("doctor.activateGuidance")}</BigButton></div>
       </ShellHeader>
     );
 
