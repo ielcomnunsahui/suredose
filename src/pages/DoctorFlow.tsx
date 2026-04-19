@@ -1,24 +1,26 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, AlertTriangle, Stethoscope, Smartphone, Pill, Syringe, Beaker } from "lucide-react";
+import { CheckCircle2, AlertTriangle, Stethoscope, Smartphone, Pill, Syringe, Beaker, LogOut } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import ShellHeader from "@/components/ShellHeader";
 import BigButton from "@/components/BigButton";
 import ChoiceCard from "@/components/ChoiceCard";
-import { DRUGS, generateCode } from "@/lib/mockData";
+import { DRUGS } from "@/lib/mockData";
 import { buildSchedule, recommendDose, validateDose } from "@/lib/scheduling";
 import { useTreatment } from "@/lib/treatmentStore";
+import { useAuth } from "@/lib/auth";
+import { createTreatmentCloud, generateUniqueCode } from "@/lib/cloud";
 import type { Drug, Severity, Treatment } from "@/lib/types";
 import { toast } from "sonner";
 
-type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export default function DoctorFlow() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { setTreatment } = useTreatment();
+  const { user, signOut } = useAuth();
   const [step, setStep] = useState<Step>(1);
-
-  const [doctorId, setDoctorId] = useState("");
-  const [otp, setOtp] = useState("");
 
   const [age, setAge] = useState("");
   const [weight, setWeight] = useState("");
@@ -43,6 +45,8 @@ export default function DoctorFlow() {
   });
   const [contactPhone, setContactPhone] = useState("");
   const [caregiverPhone, setCaregiverPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [activated, setActivated] = useState(false);
 
   const back = () => (step === 1 ? navigate("/") : setStep((s) => (s - 1) as Step));
 
@@ -70,234 +74,248 @@ export default function DoctorFlow() {
     setReconfirm(!!err);
   };
 
-  const activate = () => {
-    let firstAt = new Date();
-    if (firstDoseStatus === "later") firstAt = new Date(firstDoseTime);
-    if (firstDoseStatus === "clinic") firstAt = new Date(firstDoseTime);
-    const totalDoses = Math.max(1, Math.round((duration * 24) / frequency));
-    const code = generateCode("DOC");
-    const t: Treatment = {
-      code, condition: drug.condition, drug,
-      dosePerIntake: dose, frequencyHours: frequency, durationDays: duration, totalDoses,
-      patientType: age && Number(age) < 12 ? "child" : "adult",
-      age: age ? Number(age) : undefined,
-      weightKg: weight ? Number(weight) : undefined,
-      severity,
-      contactPhone, caregiverPhone,
-      firstDoseAt: firstAt.toISOString(),
-      schedule: buildSchedule(totalDoses, frequency, firstAt),
-      startedVia: "doctor", createdAt: new Date().toISOString(),
-    };
-    if (firstDoseStatus === "clinic") {
-      t.schedule[0] = { ...t.schedule[0], status: "taken", takenAt: firstAt.toISOString() };
+  const activate = async () => {
+    setBusy(true);
+    try {
+      let firstAt = new Date();
+      if (firstDoseStatus === "later" || firstDoseStatus === "clinic") firstAt = new Date(firstDoseTime);
+      const totalDoses = Math.max(1, Math.round((duration * 24) / frequency));
+      const code = await generateUniqueCode("DOC");
+      const schedule = buildSchedule(totalDoses, frequency, firstAt);
+      if (firstDoseStatus === "clinic") {
+        schedule[0] = { ...schedule[0], status: "taken", takenAt: firstAt.toISOString() };
+      }
+
+      await createTreatmentCloud({
+        drug, code,
+        dosePerIntake: dose, frequencyHours: frequency, durationDays: duration, totalDoses,
+        patientType: age && Number(age) < 12 ? "child" : "adult",
+        age: age ? Number(age) : undefined,
+        weightKg: weight ? Number(weight) : undefined,
+        patientPhone: contactPhone,
+        caregiverPhone,
+        firstDoseAt: firstAt.toISOString(),
+        schedule,
+        activatorRole: "doctor",
+      });
+
+      const treatment: Treatment = {
+        code, condition: drug.condition, drug,
+        dosePerIntake: dose, frequencyHours: frequency, durationDays: duration, totalDoses,
+        patientType: age && Number(age) < 12 ? "child" : "adult",
+        age: age ? Number(age) : undefined,
+        weightKg: weight ? Number(weight) : undefined,
+        severity,
+        contactPhone, caregiverPhone,
+        firstDoseAt: firstAt.toISOString(),
+        schedule,
+        startedVia: "doctor", createdAt: new Date().toISOString(),
+      };
+      setTreatment(treatment);
+      setActivated(true);
+      toast.success(t("doctor.activated"));
+    } catch (e: any) {
+      toast.error(e?.message ?? t("pharmacist.activationFailed"));
+    } finally {
+      setBusy(false);
     }
-    setTreatment(t);
-    setStep(9);
   };
+
+  if (activated) {
+    return (
+      <ShellHeader title={t("doctor.activated")}>
+        <div className="sd-card sd-soft text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <CheckCircle2 className="h-7 w-7" />
+          </div>
+          <h2 className="mt-3 text-lg font-semibold">{t("doctor.onboardingSent")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("doctor.notified", { phone: contactPhone })}</p>
+        </div>
+        <div className="mt-6 space-y-3">
+          <BigButton onClick={() => navigate("/dashboard")} variant="primary">
+            <Smartphone className="mr-2 h-5 w-5" /> {t("doctor.openDashboard")}
+          </BigButton>
+          <BigButton onClick={() => navigate("/")} variant="outline">{t("common.done")}</BigButton>
+        </div>
+      </ShellHeader>
+    );
+  }
 
   if (step === 1)
     return (
-      <ShellHeader title="Doctor sign in" subtitle="Clinical activation" onBack={back} step={{ current: 1, total: 8 }}>
-        <div className="sd-card space-y-3">
-          <div>
-            <label className="text-sm font-medium">Doctor ID or phone</label>
-            <input value={doctorId} onChange={(e) => setDoctorId(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
-          </div>
-          <div>
-            <label className="text-sm font-medium">Verification code</label>
-            <input value={otp} onChange={(e) => setOtp(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
-          </div>
+      <ShellHeader title={t("doctor.signIn")} subtitle={t("doctor.signInSubtitle")} onBack={back} step={{ current: 1, total: 7 }}>
+        <div className="sd-card text-center">
+          <div className="text-xs uppercase text-muted-foreground">{t("auth.signedIn")}</div>
+          <div className="mt-1 text-sm font-semibold">{user?.email}</div>
+          <button onClick={() => signOut().then(() => navigate("/auth?role=doctor"))} className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+            <LogOut className="h-3.5 w-3.5" /> {t("auth.signOut")}
+          </button>
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(2)} disabled={!doctorId}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(2)}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 2)
     return (
-      <ShellHeader title="Patient profile" onBack={back} step={{ current: 2, total: 8 }}>
+      <ShellHeader title={t("doctor.patientProfile")} onBack={back} step={{ current: 2, total: 7 }}>
         <div className="sd-card space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-sm font-medium">Age</label>
+              <label className="text-sm font-medium">{t("pharmacist.age")}</label>
               <input value={age} onChange={(e) => setAge(e.target.value)} inputMode="numeric" className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             </div>
             <div>
-              <label className="text-sm font-medium">Weight (kg)</label>
+              <label className="text-sm font-medium">{t("pharmacist.weightKg")}</label>
               <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             </div>
           </div>
           <div>
-            <label className="text-sm font-medium">Sex</label>
+            <label className="text-sm font-medium">{t("doctor.sex")}</label>
             <div className="mt-2 grid grid-cols-2 gap-2.5">
-              <ChoiceCard title="Male" selected={sex === "male"} onClick={() => setSex("male")} />
-              <ChoiceCard title="Female" selected={sex === "female"} onClick={() => setSex("female")} />
+              <ChoiceCard title={t("doctor.male")} selected={sex === "male"} onClick={() => setSex("male")} />
+              <ChoiceCard title={t("doctor.female")} selected={sex === "female"} onClick={() => setSex("female")} />
             </div>
           </div>
           {sex === "female" && (
             <div>
-              <label className="text-sm font-medium">Pregnancy status</label>
+              <label className="text-sm font-medium">{t("doctor.pregnancy")}</label>
               <div className="mt-2 grid grid-cols-2 gap-2.5">
-                <ChoiceCard title="Not pregnant" selected={pregnant === false} onClick={() => setPregnant(false)} />
-                <ChoiceCard title="Pregnant" selected={pregnant === true} onClick={() => setPregnant(true)} />
+                <ChoiceCard title={t("doctor.notPregnant")} selected={pregnant === false} onClick={() => setPregnant(false)} />
+                <ChoiceCard title={t("doctor.pregnant")} selected={pregnant === true} onClick={() => setPregnant(true)} />
               </div>
             </div>
           )}
           <div>
-            <label className="text-sm font-medium">Severity</label>
+            <label className="text-sm font-medium">{t("doctor.severity")}</label>
             <div className="mt-2 space-y-2.5">
-              <ChoiceCard title="Uncomplicated malaria" selected={severity === "uncomplicated"} onClick={() => setSeverity("uncomplicated")} />
-              <ChoiceCard title="Severe malaria" description="May require inpatient injectable treatment" selected={severity === "severe"} onClick={() => setSeverity("severe")} />
+              <ChoiceCard title={t("doctor.uncomplicated")} selected={severity === "uncomplicated"} onClick={() => setSeverity("uncomplicated")} />
+              <ChoiceCard title={t("doctor.severe")} description={t("doctor.severeDesc")} selected={severity === "severe"} onClick={() => setSeverity("severe")} />
             </div>
           </div>
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(3)} disabled={!age || !weight || !sex}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(3)} disabled={!age || !weight || !sex}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 3)
     return (
-      <ShellHeader title="Prescription type" onBack={back} step={{ current: 3, total: 8 }}>
+      <ShellHeader title={t("doctor.prescriptionType")} onBack={back} step={{ current: 3, total: 7 }}>
         <div className="space-y-2.5">
-          <ChoiceCard title="Standard malaria treatment (ACT)" description="Use protocol-based dosing" icon={<Stethoscope className="h-5 w-5" />} selected={prescriptionType === "standard"} onClick={() => setPrescriptionType("standard")} />
-          <ChoiceCard title="Custom prescription" description="I will set dose manually" icon={<Pill className="h-5 w-5" />} selected={prescriptionType === "custom"} onClick={() => setPrescriptionType("custom")} />
+          <ChoiceCard title={t("doctor.standardAct")} description={t("doctor.standardActDesc")} icon={<Stethoscope className="h-5 w-5" />} selected={prescriptionType === "standard"} onClick={() => setPrescriptionType("standard")} />
+          <ChoiceCard title={t("doctor.custom")} description={t("doctor.customDesc")} icon={<Pill className="h-5 w-5" />} selected={prescriptionType === "custom"} onClick={() => setPrescriptionType("custom")} />
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(4)} disabled={!prescriptionType}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(4)} disabled={!prescriptionType}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 4)
     return (
-      <ShellHeader title="Drug selection" subtitle="Condition: Malaria" onBack={back} step={{ current: 4, total: 8 }}>
+      <ShellHeader title={t("doctor.drugSelection")} subtitle="Condition: Malaria" onBack={back} step={{ current: 4, total: 7 }}>
         <div className="space-y-2.5">
           {DRUGS.map((d) => (
             <ChoiceCard key={d.id} title={d.name} description={d.strength} selected={drug.id === d.id} onClick={() => { setDrug(d); setDose(d.defaultDosePerIntake); setFrequency(d.defaultFrequencyHours); setDuration(d.defaultDurationDays); }} />
           ))}
         </div>
         <div className="mt-5">
-          <label className="text-sm font-medium">Form</label>
+          <label className="text-sm font-medium">{t("doctor.form")}</label>
           <div className="mt-2 grid grid-cols-3 gap-2.5">
-            <ChoiceCard title="Tablet" icon={<Pill className="h-5 w-5" />} selected={form === "tablet"} onClick={() => setForm("tablet")} />
-            <ChoiceCard title="Suspension" icon={<Beaker className="h-5 w-5" />} selected={form === "suspension"} onClick={() => setForm("suspension")} />
-            <ChoiceCard title="IV" icon={<Syringe className="h-5 w-5" />} selected={form === "iv"} onClick={() => setForm("iv")} />
+            <ChoiceCard title={t("doctor.tablet")} icon={<Pill className="h-5 w-5" />} selected={form === "tablet"} onClick={() => setForm("tablet")} />
+            <ChoiceCard title={t("doctor.suspension")} icon={<Beaker className="h-5 w-5" />} selected={form === "suspension"} onClick={() => setForm("suspension")} />
+            <ChoiceCard title={t("doctor.iv")} icon={<Syringe className="h-5 w-5" />} selected={form === "iv"} onClick={() => setForm("iv")} />
           </div>
         </div>
-        <div className="mt-6"><BigButton onClick={() => { runEngine(); setStep(5); }}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => { runEngine(); setStep(5); }}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 5)
     return (
-      <ShellHeader title="Dosage engine" subtitle="Recommendation based on age, weight & severity" onBack={back} step={{ current: 5, total: 8 }}>
+      <ShellHeader title={t("doctor.dosageEngine")} subtitle={t("doctor.dosageEngineSubtitle")} onBack={back} step={{ current: 5, total: 7 }}>
         <div className="sd-card sd-soft">
-          <div className="text-xs font-semibold uppercase text-primary">Recommended</div>
+          <div className="text-xs font-semibold uppercase text-primary">{t("pharmacist.recommended")}</div>
           <div className="mt-1 text-base font-semibold">{dose}, every {frequency}h, for {duration} days</div>
-          <div className="mt-1 text-sm text-muted-foreground">Total doses: {Math.round((duration * 24) / frequency)}</div>
-          <button onClick={runEngine} className="mt-3 text-sm font-semibold text-primary underline">Recalculate</button>
+          <div className="mt-1 text-sm text-muted-foreground">{t("patient.totalDoses")}: {Math.round((duration * 24) / frequency)}</div>
+          <button onClick={runEngine} className="mt-3 text-sm font-semibold text-primary underline">{t("doctor.recalculate")}</button>
         </div>
         <div className="sd-card mt-4 space-y-3">
           <div>
-            <label className="text-sm font-medium">Dose per intake</label>
+            <label className="text-sm font-medium">{t("patient.dosePerIntake")}</label>
             <input value={dose} onChange={(e) => onChangeDose(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             {doseError && (
               <div className="mt-2 flex items-start gap-2 rounded-lg bg-[hsl(var(--warning-soft))] p-2.5 text-[hsl(var(--warning-strong))]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <p className="text-xs font-medium">{doseError} Re-confirm before proceeding.</p>
+                <p className="text-xs font-medium">{t("doctor.outOfRangeReconfirm", { error: doseError })}</p>
               </div>
             )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-sm font-medium">Every (hrs)</label>
+              <label className="text-sm font-medium">{t("pharmacist.every")}</label>
               <input type="number" value={frequency} onChange={(e) => setFrequency(Number(e.target.value))} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             </div>
             <div>
-              <label className="text-sm font-medium">Duration (days)</label>
+              <label className="text-sm font-medium">{t("pharmacist.durationDays")}</label>
               <input type="number" value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
             </div>
           </div>
           {doseError && (
             <label className="flex items-center gap-2 text-sm font-medium">
               <input type="checkbox" checked={reconfirm} onChange={(e) => setReconfirm(e.target.checked)} className="h-4 w-4 accent-[hsl(var(--primary))]" />
-              I confirm this out-of-range dose is intentional
+              {t("doctor.confirmIntentional")}
             </label>
           )}
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(6)} disabled={!!doseError && !reconfirm}>Continue</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(6)} disabled={!!doseError && !reconfirm}>{t("common.continue")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 6)
     return (
-      <ShellHeader title="Confirm treatment plan" onBack={back} step={{ current: 6, total: 8 }}>
+      <ShellHeader title={t("doctor.confirmPlan")} onBack={back} step={{ current: 6, total: 7 }}>
         <div className="sd-card space-y-3">
-          <Row label="Condition" value="Malaria" />
-          <Row label="Drug" value={drug.name} />
-          <Row label="Form" value={form} />
-          <Row label="Dose" value={dose} />
-          <Row label="Frequency" value={`Every ${frequency} hrs`} />
-          <Row label="Duration" value={`${duration} days`} />
-          <Row label="Total doses" value={`${Math.round((duration * 24) / frequency)}`} />
+          <Row label={t("patient.condition")} value="Malaria" />
+          <Row label={t("patient.drug")} value={drug.name} />
+          <Row label={t("doctor.form")} value={form} />
+          <Row label={t("patient.dosePerIntake")} value={dose} />
+          <Row label={t("patient.frequency")} value={t("patient.frequencyEvery", { hours: frequency })} />
+          <Row label={t("patient.duration")} value={t("patient.days", { count: duration })} />
+          <Row label={t("patient.totalDoses")} value={`${Math.round((duration * 24) / frequency)}`} />
           <Row label="Patient" value={`${age}y, ${weight}kg, ${sex}${pregnant ? ", pregnant" : ""}`} />
-          <Row label="Severity" value={severity} />
+          <Row label={t("doctor.severity")} value={severity} />
         </div>
-        <div className="mt-6"><BigButton onClick={() => setStep(7)}>Confirm treatment plan</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => setStep(7)}>{t("doctor.confirmPlan")}</BigButton></div>
       </ShellHeader>
     );
 
   if (step === 7)
     return (
-      <ShellHeader title="First dose status" onBack={back} step={{ current: 7, total: 8 }}>
+      <ShellHeader title={t("doctor.firstDoseStatus")} onBack={back} step={{ current: 7, total: 7 }}>
         <div className="space-y-2.5">
-          <ChoiceCard title="Administered in clinic" description="Recorded as first dose taken now" selected={firstDoseStatus === "clinic"} onClick={() => setFirstDoseStatus("clinic")} />
-          <ChoiceCard title="To be taken at home" description="Patient takes first dose now" selected={firstDoseStatus === "home"} onClick={() => setFirstDoseStatus("home")} />
-          <ChoiceCard title="Scheduled to start later" selected={firstDoseStatus === "later"} onClick={() => setFirstDoseStatus("later")} />
+          <ChoiceCard title={t("doctor.administeredClinic")} description={t("doctor.administeredClinicDesc")} selected={firstDoseStatus === "clinic"} onClick={() => setFirstDoseStatus("clinic")} />
+          <ChoiceCard title={t("doctor.takenAtHome")} description={t("doctor.takenAtHomeDesc")} selected={firstDoseStatus === "home"} onClick={() => setFirstDoseStatus("home")} />
+          <ChoiceCard title={t("doctor.scheduledLater")} selected={firstDoseStatus === "later"} onClick={() => setFirstDoseStatus("later")} />
         </div>
         {(firstDoseStatus === "clinic" || firstDoseStatus === "later") && (
           <div className="sd-card mt-4">
-            <label className="text-sm font-medium">Time</label>
+            <label className="text-sm font-medium">{t("pharmacist.startTime")}</label>
             <input type="datetime-local" value={firstDoseTime} onChange={(e) => setFirstDoseTime(e.target.value)} className="mt-2 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
         )}
-        <div className="mt-6"><BigButton onClick={() => setStep(8)} disabled={!firstDoseStatus}>Continue</BigButton></div>
-      </ShellHeader>
-    );
-
-  if (step === 8)
-    return (
-      <ShellHeader title="Patient contact" onBack={back} step={{ current: 8, total: 8 }}>
-        <div className="sd-card space-y-3">
+        <div className="sd-card mt-4 space-y-3">
           <div>
-            <label className="text-sm font-medium">Patient phone</label>
+            <label className="text-sm font-medium">{t("doctor.patientPhone")}</label>
             <input value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
           <div>
-            <label className="text-sm font-medium">Caregiver phone (optional)</label>
+            <label className="text-sm font-medium">{t("doctor.caregiverPhone")}</label>
             <input value={caregiverPhone} onChange={(e) => setCaregiverPhone(e.target.value)} className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
           </div>
         </div>
-        <div className="mt-6"><BigButton onClick={activate} disabled={!contactPhone}>Activate SureDose guidance</BigButton></div>
+        <div className="mt-6"><BigButton onClick={activate} disabled={!firstDoseStatus || !contactPhone || busy}>{t("doctor.activateGuidance")}</BigButton></div>
       </ShellHeader>
     );
 
-  return (
-    <ShellHeader title="Guidance activated">
-      <div className="sd-card sd-soft text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground">
-          <CheckCircle2 className="h-7 w-7" />
-        </div>
-        <h2 className="mt-3 text-lg font-semibold">Onboarding link sent</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {contactPhone} has been notified. Patient can continue setup on their device.
-        </p>
-      </div>
-      <div className="mt-6 space-y-3">
-        <BigButton onClick={() => navigate("/dashboard")} variant="primary">
-          <Smartphone className="mr-2 h-5 w-5" /> Open patient dashboard
-        </BigButton>
-        <BigButton onClick={() => navigate("/")} variant="outline">Done</BigButton>
-      </div>
-    </ShellHeader>
-  );
+  return null;
 }
 
 function Row({ label, value }: { label: string; value: string }) {

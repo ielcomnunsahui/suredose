@@ -1,46 +1,47 @@
 import { Link } from "react-router-dom";
 import { ShieldCheck, KeyRound, Stethoscope, Pill, Info, ArrowRight, HeartPulse, MessageCircle, Globe } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import BigButton from "@/components/BigButton";
-
-const actions = [
-  { to: "/patient", icon: KeyRound, title: "Start with your code", desc: "I have a SureDose treatment code" },
-  { to: "/pharmacist", icon: Pill, title: "Pharmacist activation", desc: "For chemists and PPMVs" },
-  { to: "/doctor", icon: Stethoscope, title: "Doctor activation", desc: "Clinical and hospital use" },
-  { to: "/learn", icon: Info, title: "Learn about SureDose", desc: "How guided treatment works" },
-];
-
-const features = [
-  { icon: HeartPulse, title: "Dose-by-dose guidance", desc: "We walk patients through every dose until treatment is complete." },
-  { icon: KeyRound, title: "Coded or non-coded packs", desc: "Works with treatment codes or pharmacist/doctor activation." },
-  { icon: MessageCircle, title: "Low-friction reminders", desc: "SMS, WhatsApp, voice, or alarm — patient chooses what works." },
-  { icon: Globe, title: "Built for Nigeria, ready to expand", desc: "Starting with malaria. Designed to scale to TB, antibiotics, and more." },
-];
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 
 export default function Index() {
+  const { t } = useTranslation();
+
+  const actions = [
+    { to: "/patient", icon: KeyRound, title: t("home.actionPatient"), desc: t("home.actionPatientDesc") },
+    { to: "/pharmacist", icon: Pill, title: t("home.actionPharmacist"), desc: t("home.actionPharmacistDesc") },
+    { to: "/doctor", icon: Stethoscope, title: t("home.actionDoctor"), desc: t("home.actionDoctorDesc") },
+    { to: "/learn", icon: Info, title: t("home.actionLearn"), desc: t("home.actionLearnDesc") },
+  ];
+
+  const features = [
+    { icon: HeartPulse, title: t("home.f1Title"), desc: t("home.f1Desc") },
+    { icon: KeyRound, title: t("home.f2Title"), desc: t("home.f2Desc") },
+    { icon: MessageCircle, title: t("home.f3Title"), desc: t("home.f3Desc") },
+    { icon: Globe, title: t("home.f4Title"), desc: t("home.f4Desc") },
+  ];
+
   return (
     <div className="min-h-screen sd-gradient">
       <header className="mx-auto flex w-full max-w-md items-center justify-between px-5 pt-6">
         <div className="flex items-center gap-1.5">
           <ShieldCheck className="h-6 w-6 text-primary" />
-          <span className="text-base font-semibold">SureDose</span>
+          <span className="text-base font-semibold">{t("common.appName")}</span>
         </div>
-        <Link to="/learn" className="text-sm font-medium text-primary">Learn</Link>
+        <div className="flex items-center gap-2">
+          <LanguageSwitcher compact />
+          <Link to="/learn" className="text-sm font-medium text-primary">{t("common.learn")}</Link>
+        </div>
       </header>
 
       <main className="mx-auto w-full max-w-md px-5 pb-20 pt-8">
         <section className="sd-fade-in">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(var(--primary-soft))] px-3 py-1 text-xs font-semibold text-primary">
-            <ShieldCheck className="h-3.5 w-3.5" /> MVP — Malaria treatment
+            <ShieldCheck className="h-3.5 w-3.5" /> {t("home.badge")}
           </span>
-          <h1 className="mt-4 text-4xl font-semibold leading-[1.1] tracking-tight">
-            SureDose
-          </h1>
-          <p className="mt-3 text-lg font-medium text-foreground">
-            Helping patients complete treatment correctly and completely.
-          </p>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Treatment doesn't fail only at the point of prescription. It often fails at home. SureDose guides patients through every dose, in their language, until treatment is complete.
-          </p>
+          <h1 className="mt-4 text-4xl font-semibold leading-[1.1] tracking-tight">{t("home.title")}</h1>
+          <p className="mt-3 text-lg font-medium text-foreground">{t("home.subtitle")}</p>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("home.intro")}</p>
         </section>
 
         <section className="mt-8 space-y-3">
@@ -61,9 +62,7 @@ export default function Index() {
         </section>
 
         <section className="mt-10">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            Why SureDose
-          </h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{t("home.whyTitle")}</h2>
           <div className="mt-3 grid gap-3">
             {features.map((f) => (
               <div key={f.title} className="sd-card">
@@ -81,10 +80,10 @@ export default function Index() {
 
         <section className="mt-10">
           <Link to="/patient">
-            <BigButton variant="primary">Start treatment</BigButton>
+            <BigButton variant="primary">{t("home.startCta")}</BigButton>
           </Link>
           <p className="mt-3 text-center text-xs text-muted-foreground">
-            SureDose is a prototype. Demo codes: <span className="font-semibold">SD-MAL-2024</span>, <span className="font-semibold">SD-CHILD-01</span>
+            {t("home.demoNote", { code1: "SD-MAL-2024", code2: "SD-CHILD-01" })}
           </p>
         </section>
       </main>

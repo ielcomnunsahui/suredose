@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CheckCircle2, Bell, MessageSquare, Phone, AlarmClock, MessageCircle,
   HelpCircle, AlertTriangle, ArrowRight, Sparkles, Heart, RefreshCw,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import ShellHeader from "@/components/ShellHeader";
 import BigButton from "@/components/BigButton";
 import ChoiceCard from "@/components/ChoiceCard";
@@ -11,41 +12,55 @@ import ProgressBar from "@/components/ProgressBar";
 import StatusBadge from "@/components/StatusBadge";
 import { useTreatment } from "@/lib/treatmentStore";
 import { formatTime } from "@/lib/scheduling";
-import type { Language, ReminderMode } from "@/lib/types";
+import type { ReminderMode } from "@/lib/types";
+import type { AppLang } from "@/lib/i18n";
+import {
+  ensureServiceWorker,
+  requestNotificationPermission,
+  scheduleAllReminders,
+  reminderEnvironment,
+} from "@/lib/notifications";
+import { recordDoseEvent } from "@/lib/cloud";
 import { toast } from "sonner";
 
 type View = "dashboard" | "missed" | "help" | "complete" | "continuation";
 
-const LANGS: { id: Language; label: string }[] = [
-  { id: "english", label: "English" }, { id: "pidgin", label: "Pidgin" },
-  { id: "yoruba", label: "Yorùbá" }, { id: "hausa", label: "Hausa" }, { id: "igbo", label: "Igbo" },
-];
-const REMINDERS: { id: ReminderMode; label: string; icon: any }[] = [
-  { id: "sms", label: "SMS", icon: MessageSquare },
-  { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
-  { id: "voice", label: "Voice", icon: Phone },
-  { id: "alarm", label: "Alarm", icon: AlarmClock },
-];
+const LANG_IDS: AppLang[] = ["en", "pcm", "yo", "ha", "ig"];
+const REMINDER_ICONS: Record<ReminderMode, any> = {
+  sms: MessageSquare,
+  whatsapp: MessageCircle,
+  voice: Phone,
+  alarm: AlarmClock,
+};
 
-const HELP_ISSUES = [
-  { id: "forgot", title: "I forgot what to take", body: "Open SureDose at your next reminder. Take your prescribed dose with food and water. Do not double up — continue your regular schedule." },
-  { id: "vomit", title: "I vomited after taking it", body: "If vomiting happened within 30 minutes of taking the dose, take the same dose again. If after 30 minutes, no need to repeat — continue with your next scheduled dose. If vomiting persists, contact a pharmacist." },
-  { id: "side", title: "I have side effects", body: "Mild nausea, headache, or dizziness can occur. Drink water, rest, and take with food. If you have severe symptoms (rash, swelling, difficulty breathing), seek medical help immediately.", escalate: true },
-  { id: "still-sick", title: "I still feel sick", body: "Complete all doses even if you feel better. If symptoms worsen or persist after 48 hours of starting treatment, please visit a pharmacist or hospital.", escalate: true },
-  { id: "speak", title: "Speak to a pharmacist or doctor", body: "We will connect you to a healthcare professional. In the prototype this is a simulated handover.", escalate: true },
-];
+const PROMPT_KEY = "suredose:reminder-prompt-shown";
 
 export default function Dashboard() {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { treatment, setTreatment, patch } = useTreatment();
+  const { treatment, setTreatment, patch, patientCode, patientPhone } = useTreatment();
   const [view, setView] = useState<View>("dashboard");
-  const [selectedHelp, setSelectedHelp] = useState<typeof HELP_ISSUES[number] | null>(null);
+  const [selectedHelp, setSelectedHelp] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<"yes" | "no" | "unsure" | null>(null);
 
-  // If patient came from pharmacist/doctor and hasn't picked language yet, run continuation.
+  const HELP_ISSUES = [
+    { id: "forgot", title: t("help.forgot"), body: t("help.forgotBody") },
+    { id: "vomit", title: t("help.vomit"), body: t("help.vomitBody") },
+    { id: "side", title: t("help.side"), body: t("help.sideBody"), escalate: true },
+    { id: "still-sick", title: t("help.stillSick"), body: t("help.stillSickBody"), escalate: true },
+    { id: "speak", title: t("help.speak"), body: t("help.speakBody"), escalate: true },
+  ];
+  const REMINDERS: { id: ReminderMode; label: string }[] = [
+    { id: "sms", label: t("reminders.sms") },
+    { id: "whatsapp", label: t("reminders.whatsapp") },
+    { id: "voice", label: t("reminders.voice") },
+    { id: "alarm", label: t("reminders.alarm") },
+  ];
+
+  // Continuation (pharmacist/doctor activations without language yet)
   const needsContinuation = treatment && !treatment.language;
   const [contStep, setContStep] = useState<1 | 2>(1);
-  const [language, setLanguage] = useState<Language>("english");
+  const [language, setLanguage] = useState<AppLang>((i18n.resolvedLanguage as AppLang) || "en");
   const [reminder, setReminder] = useState<ReminderMode>("sms");
 
   const dosesTaken = useMemo(
@@ -57,13 +72,44 @@ export default function Dashboard() {
     [treatment]
   );
 
+  // Reminder permission prompt + scheduling
+  const [showReminderPrompt, setShowReminderPrompt] = useState(false);
+  useEffect(() => {
+    if (!treatment) return;
+    if (typeof Notification === "undefined") return;
+    const shown = localStorage.getItem(PROMPT_KEY);
+    if (!shown && Notification.permission === "default") setShowReminderPrompt(true);
+
+    // If permission already granted, register SW (when supported) and schedule.
+    if (Notification.permission === "granted") {
+      ensureServiceWorker().catch(() => undefined);
+      scheduleAllReminders({
+        schedule: treatment.schedule,
+        drugName: treatment.drug.name,
+        doseLabel: t("patient.doseN", { n: 0 }),
+        title: t("common.appName"),
+        bodyTemplate: (n, drug) => `${t("patient.doseN", { n })} — ${drug}`,
+      });
+    }
+  }, [treatment, t]);
+
+  // In-app reminder toasts (works in preview without permission)
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ title: string; body: string }>).detail;
+      toast(detail.title, { description: detail.body });
+    };
+    window.addEventListener("suredose:reminder", handler);
+    return () => window.removeEventListener("suredose:reminder", handler);
+  }, []);
+
   if (!treatment) {
     return (
-      <ShellHeader title="No active treatment">
+      <ShellHeader title={t("dashboard.noActiveTitle")}>
         <div className="sd-card text-center">
-          <p className="text-sm text-muted-foreground">Start a treatment to see your dashboard.</p>
+          <p className="text-sm text-muted-foreground">{t("dashboard.noActiveBody")}</p>
         </div>
-        <div className="mt-6"><BigButton onClick={() => navigate("/")}>Go home</BigButton></div>
+        <div className="mt-6"><BigButton onClick={() => navigate("/")}>{t("dashboard.goHome")}</BigButton></div>
       </ShellHeader>
     );
   }
@@ -72,25 +118,33 @@ export default function Dashboard() {
   if (needsContinuation) {
     if (contStep === 1)
       return (
-        <ShellHeader title="Choose your language" subtitle="Treatment was activated for you. A few last steps." step={{ current: 1, total: 2 }}>
+        <ShellHeader title={t("dashboard.contTitle")} subtitle={t("dashboard.contSubtitle")} step={{ current: 1, total: 2 }}>
           <div className="space-y-2.5">
-            {LANGS.map((l) => (
-              <ChoiceCard key={l.id} title={l.label} selected={language === l.id} onClick={() => setLanguage(l.id)} />
+            {LANG_IDS.map((l) => (
+              <ChoiceCard
+                key={l}
+                title={t(`languages.${l}`)}
+                selected={language === l}
+                onClick={() => { setLanguage(l); i18n.changeLanguage(l); }}
+              />
             ))}
           </div>
-          <div className="mt-6"><BigButton onClick={() => setContStep(2)}>Continue</BigButton></div>
+          <div className="mt-6"><BigButton onClick={() => setContStep(2)}>{t("common.continue")}</BigButton></div>
         </ShellHeader>
       );
     return (
-      <ShellHeader title="How should we remind you?" step={{ current: 2, total: 2 }} onBack={() => setContStep(1)}>
+      <ShellHeader title={t("dashboard.contReminderTitle")} step={{ current: 2, total: 2 }} onBack={() => setContStep(1)}>
         <div className="space-y-2.5">
-          {REMINDERS.map((r) => (
-            <ChoiceCard key={r.id} title={r.label} icon={<r.icon className="h-5 w-5" />} selected={reminder === r.id} onClick={() => setReminder(r.id)} />
-          ))}
+          {REMINDERS.map((r) => {
+            const Icon = REMINDER_ICONS[r.id];
+            return (
+              <ChoiceCard key={r.id} title={r.label} icon={<Icon className="h-5 w-5" />} selected={reminder === r.id} onClick={() => setReminder(r.id)} />
+            );
+          })}
         </div>
         <div className="mt-6">
-          <BigButton onClick={() => { patch({ language, reminderMode: reminder }); toast.success("You're all set"); }}>
-            Open dashboard
+          <BigButton onClick={() => { patch({ language, reminderMode: reminder }); toast.success(t("dashboard.youAreSet")); }}>
+            {t("dashboard.openDashboard")}
           </BigButton>
         </div>
       </ShellHeader>
@@ -104,34 +158,36 @@ export default function Dashboard() {
   // ===== Completion =====
   if (view === "complete" || isComplete) {
     return (
-      <ShellHeader title="Treatment completed" subtitle="Well done — you finished your treatment.">
+      <ShellHeader title={t("dashboard.completeTitle")} subtitle={t("dashboard.completeSubtitle")}>
         <div className="sd-card sd-soft text-center">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground">
             <Sparkles className="h-8 w-8" />
           </div>
-          <p className="mt-3 text-base font-semibold">You completed all {total} doses of {treatment.drug.name}.</p>
+          <p className="mt-3 text-base font-semibold">
+            {t("dashboard.completeBody", { total, drug: treatment.drug.name })}
+          </p>
         </div>
 
         <div className="sd-card mt-4">
-          <h3 className="text-sm font-semibold">Post-care advice</h3>
+          <h3 className="text-sm font-semibold">{t("dashboard.postCare")}</h3>
           <ul className="mt-2 space-y-2 text-sm text-muted-foreground">
-            <li>• Monitor your symptoms for the next few days.</li>
-            <li>• If you still feel unwell, visit a pharmacist or hospital.</li>
-            <li>• Do not stop treatment early in future.</li>
+            <li>• {t("dashboard.postCare1")}</li>
+            <li>• {t("dashboard.postCare2")}</li>
+            <li>• {t("dashboard.postCare3")}</li>
           </ul>
         </div>
 
         <div className="sd-card mt-4">
-          <h3 className="text-sm font-semibold">Are you feeling better?</h3>
+          <h3 className="text-sm font-semibold">{t("dashboard.feelingBetter")}</h3>
           <div className="mt-3 grid grid-cols-3 gap-2.5">
-            <ChoiceCard title="Yes" selected={feedback === "yes"} onClick={() => { setFeedback("yes"); toast.success("Thanks for sharing"); }} />
-            <ChoiceCard title="No" selected={feedback === "no"} onClick={() => { setFeedback("no"); toast.info("Please consult a healthcare provider"); }} />
-            <ChoiceCard title="Not sure" selected={feedback === "unsure"} onClick={() => setFeedback("unsure")} />
+            <ChoiceCard title={t("common.yes")} selected={feedback === "yes"} onClick={() => { setFeedback("yes"); toast.success(t("dashboard.thanks")); }} />
+            <ChoiceCard title={t("common.no")} selected={feedback === "no"} onClick={() => { setFeedback("no"); toast.info(t("dashboard.consultProvider")); }} />
+            <ChoiceCard title={t("common.notSure")} selected={feedback === "unsure"} onClick={() => setFeedback("unsure")} />
           </div>
         </div>
 
         <div className="mt-6 space-y-3">
-          <BigButton onClick={() => { setTreatment(null); navigate("/"); }}>Done</BigButton>
+          <BigButton onClick={() => { setTreatment(null); navigate("/"); }}>{t("common.done")}</BigButton>
         </div>
       </ShellHeader>
     );
@@ -140,36 +196,38 @@ export default function Dashboard() {
   // ===== Missed dose flow =====
   if (view === "missed") {
     return (
-      <ShellHeader title="What happened?" subtitle="Tell us so we can adjust safely." onBack={() => setView("dashboard")}>
+      <ShellHeader title={t("dashboard.missedTitle")} subtitle={t("dashboard.missedSubtitle")} onBack={() => setView("dashboard")}>
         <div className="space-y-2.5">
-          <ChoiceCard title="I took it late" description="Mark dose as taken and shift schedule" onClick={() => {
+          <ChoiceCard title={t("dashboard.tookLate")} description={t("dashboard.tookLateDesc")} onClick={() => {
             if (!currentDose) return;
             const now = new Date().toISOString();
             const updated = treatment.schedule.map((d) =>
               d.index === currentDose.index ? { ...d, status: "late" as const, takenAt: now } : d
             );
             patch({ schedule: updated });
-            toast.success("Dose recorded as late");
+            if (patientCode) recordDoseEvent(patientCode, patientPhone, currentDose.index, "late", currentDose.scheduledAt).catch(() => undefined);
+            toast.success(t("dashboard.lateRecorded"));
             setView("dashboard");
           }} />
-          <ChoiceCard title="I skipped it" description="We will adjust your next dose timing" onClick={() => {
+          <ChoiceCard title={t("dashboard.skipped")} description={t("dashboard.skippedDesc")} onClick={() => {
             if (!currentDose) return;
             const skipIdx = currentDose.index;
             const shifted = treatment.schedule.map((d) => {
               if (d.index === skipIdx) return { ...d, status: "skipped" as const };
               if (d.index > skipIdx && d.status === "pending") {
-                const t = new Date(d.scheduledAt);
-                t.setHours(t.getHours() + Math.round(treatment.frequencyHours / 2));
-                return { ...d, scheduledAt: t.toISOString() };
+                const shiftTime = new Date(d.scheduledAt);
+                shiftTime.setHours(shiftTime.getHours() + Math.round(treatment.frequencyHours / 2));
+                return { ...d, scheduledAt: shiftTime.toISOString() };
               }
               return d;
             });
             patch({ schedule: shifted });
-            toast.warning("Skipped dose recorded. Schedule adjusted.");
+            if (patientCode) recordDoseEvent(patientCode, patientPhone, skipIdx, "skipped", currentDose.scheduledAt).catch(() => undefined);
+            toast.warning(t("dashboard.skippedRecorded"));
             setView("dashboard");
           }} />
-          <ChoiceCard title="I'm not sure" description="Get safe guidance" onClick={() => {
-            toast.info("If unsure, take your next dose at the scheduled time. Do not double up.");
+          <ChoiceCard title={t("dashboard.notSureMissed")} description={t("dashboard.notSureMissedDesc")} onClick={() => {
+            toast.info(t("dashboard.notSureGuidance"));
             setView("dashboard");
           }} />
         </div>
@@ -180,38 +238,41 @@ export default function Dashboard() {
   // ===== Help flow =====
   if (view === "help") {
     if (selectedHelp) {
+      const issue = HELP_ISSUES.find((h) => h.id === selectedHelp)!;
       return (
-        <ShellHeader title={selectedHelp.title} onBack={() => setSelectedHelp(null)}>
+        <ShellHeader title={issue.title} onBack={() => setSelectedHelp(null)}>
           <div className="sd-card">
-            <p className="text-sm leading-relaxed">{selectedHelp.body}</p>
-            {selectedHelp.escalate && (
+            <p className="text-sm leading-relaxed">{issue.body}</p>
+            {issue.escalate && (
               <div className="mt-4 flex items-start gap-2 rounded-xl bg-[hsl(var(--warning-soft))] p-3 text-[hsl(var(--warning-strong))]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <p className="text-xs font-medium">If symptoms are severe, seek medical care now.</p>
+                <p className="text-xs font-medium">{t("dashboard.severeWarning")}</p>
               </div>
             )}
           </div>
           <div className="mt-6 space-y-3">
-            {selectedHelp.escalate && <BigButton variant="primary" onClick={() => toast.success("Connecting you to a healthcare professional (demo)")}>Speak to a pharmacist or doctor</BigButton>}
-            <BigButton variant="outline" onClick={() => { setSelectedHelp(null); setView("dashboard"); }}>Back to treatment</BigButton>
+            {issue.escalate && <BigButton variant="primary" onClick={() => toast.success(t("dashboard.connectingDemo"))}>{t("dashboard.speakToProfessional")}</BigButton>}
+            <BigButton variant="outline" onClick={() => { setSelectedHelp(null); setView("dashboard"); }}>{t("dashboard.backToTreatment")}</BigButton>
           </div>
         </ShellHeader>
       );
     }
     return (
-      <ShellHeader title="How can we help?" subtitle="Pick what's happening" onBack={() => setView("dashboard")}>
+      <ShellHeader title={t("dashboard.helpTitle")} subtitle={t("dashboard.helpSubtitle")} onBack={() => setView("dashboard")}>
         <div className="space-y-2.5">
           {HELP_ISSUES.map((h) => (
-            <ChoiceCard key={h.id} title={h.title} icon={<HelpCircle className="h-5 w-5" />} onClick={() => setSelectedHelp(h)} />
+            <ChoiceCard key={h.id} title={h.title} icon={<HelpCircle className="h-5 w-5" />} onClick={() => setSelectedHelp(h.id)} />
           ))}
         </div>
       </ShellHeader>
     );
   }
 
-  // ===== Dashboard (Step 8) =====
-  const reminderInfo = REMINDERS.find((r) => r.id === treatment.reminderMode);
-  const langLabel = LANGS.find((l) => l.id === treatment.language)?.label ?? "English";
+  // ===== Dashboard =====
+  const ReminderIcon = treatment.reminderMode ? REMINDER_ICONS[treatment.reminderMode] : Bell;
+  const reminderLabel = treatment.reminderMode ? t(`reminders.${treatment.reminderMode}`) : "—";
+  const langKey = (treatment.language as AppLang) || (i18n.resolvedLanguage as AppLang) || "en";
+  const langLabel = t(`languages.${langKey}`);
   const wasMissed = treatment.schedule.some((d) => d.status === "skipped");
 
   const markTaken = () => {
@@ -221,85 +282,128 @@ export default function Dashboard() {
       d.index === currentDose.index ? { ...d, status: "taken" as const, takenAt: now } : d
     );
     patch({ schedule: updated });
+    if (patientCode) recordDoseEvent(patientCode, patientPhone, currentDose.index, "taken", currentDose.scheduledAt).catch(() => undefined);
     const nowTaken = updated.filter((d) => d.status === "taken" || d.status === "late").length;
     const next = updated.find((d) => d.status === "pending");
     if (nowTaken >= total) {
-      toast.success("Final dose recorded! Treatment complete.");
+      toast.success(t("dashboard.finalDose"));
       setView("complete");
     } else {
-      toast.success(`Dose ${currentDose.index} recorded${next ? `. Next at ${formatTime(next.scheduledAt)}` : ""}`);
+      toast.success(
+        next
+          ? t("dashboard.doseRecorded", { n: currentDose.index, time: formatTime(next.scheduledAt) })
+          : t("dashboard.doseRecorded", { n: currentDose.index, time: "—" })
+      );
+    }
+  };
+
+  const acceptReminders = async () => {
+    localStorage.setItem(PROMPT_KEY, "1");
+    setShowReminderPrompt(false);
+    const perm = await requestNotificationPermission();
+    if (perm === "granted") {
+      await ensureServiceWorker();
+      scheduleAllReminders({
+        schedule: treatment.schedule,
+        drugName: treatment.drug.name,
+        doseLabel: t("patient.doseN", { n: 0 }),
+        title: t("common.appName"),
+        bodyTemplate: (n, drug) => `${t("patient.doseN", { n })} — ${drug}`,
+      });
+      toast.success(t("dashboard.remindersOn"));
+      if (reminderEnvironment.isPreview) toast.info(t("dashboard.previewWarn"));
+    } else {
+      toast.error(t("dashboard.remindersBlocked"));
     }
   };
 
   return (
-    <ShellHeader title="Your treatment">
+    <ShellHeader title={t("dashboard.title")}>
+      {showReminderPrompt && (
+        <div className="sd-card sd-soft mb-4">
+          <div className="flex items-start gap-3">
+            <Bell className="mt-0.5 h-5 w-5 text-primary" />
+            <div className="flex-1">
+              <div className="text-sm font-semibold">{t("dashboard.enableReminders")}</div>
+              <div className="mt-0.5 text-xs text-muted-foreground">{t("dashboard.enableRemindersDesc")}</div>
+              <div className="mt-3 flex gap-2">
+                <button onClick={acceptReminders} className="rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">{t("dashboard.enable")}</button>
+                <button onClick={() => { localStorage.setItem(PROMPT_KEY, "1"); setShowReminderPrompt(false); }} className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium">{t("dashboard.notNow")}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {wasMissed && (
         <div className="mb-4 flex items-start gap-2 rounded-xl bg-[hsl(var(--warning-soft))] p-3 text-[hsl(var(--warning-strong))]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p className="text-xs font-medium">A missed dose was recorded. Your schedule has been safely adjusted.</p>
+          <p className="text-xs font-medium">{t("dashboard.missedBanner")}</p>
         </div>
       )}
 
       <div className="sd-card">
         <div className="flex items-start justify-between">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Condition</div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("patient.condition")}</div>
             <div className="text-lg font-semibold">Malaria</div>
             <div className="mt-0.5 text-sm text-muted-foreground">{treatment.drug.name}</div>
           </div>
-          <StatusBadge tone="success">Active</StatusBadge>
+          <StatusBadge tone="success">{t("dashboard.active")}</StatusBadge>
         </div>
 
         <div className="mt-5">
           <div className="flex items-baseline justify-between">
-            <span className="text-sm text-muted-foreground">Progress</span>
-            <span className="text-sm font-semibold">Dose {Math.min(dosesTaken + (currentDose ? 1 : 0), total)} of {total}</span>
+            <span className="text-sm text-muted-foreground">{t("dashboard.progress")}</span>
+            <span className="text-sm font-semibold">
+              {t("dashboard.doseOfTotal", { n: Math.min(dosesTaken + (currentDose ? 1 : 0), total), total })}
+            </span>
           </div>
           <div className="mt-2"><ProgressBar value={dosesTaken} max={total} /></div>
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-3 text-sm">
           <div className="rounded-xl bg-muted p-3">
-            <div className="text-xs text-muted-foreground">Next dose</div>
-            <div className="mt-0.5 font-semibold">
-              {currentDose ? formatTime(currentDose.scheduledAt) : "—"}
-            </div>
+            <div className="text-xs text-muted-foreground">{t("dashboard.nextDose")}</div>
+            <div className="mt-0.5 font-semibold">{currentDose ? formatTime(currentDose.scheduledAt) : "—"}</div>
           </div>
           <div className="rounded-xl bg-muted p-3">
-            <div className="text-xs text-muted-foreground">Remaining</div>
-            <div className="mt-0.5 font-semibold">{remaining} dose{remaining === 1 ? "" : "s"}</div>
+            <div className="text-xs text-muted-foreground">{t("dashboard.remaining")}</div>
+            <div className="mt-0.5 font-semibold">
+              {remaining === 1 ? t("dashboard.doseSingular", { n: remaining }) : t("dashboard.dosePlural", { n: remaining })}
+            </div>
           </div>
         </div>
       </div>
 
       <div className="mt-4 space-y-3">
         <BigButton onClick={markTaken} disabled={!currentDose}>
-          <CheckCircle2 className="mr-2 h-5 w-5" /> I have taken this dose
+          <CheckCircle2 className="mr-2 h-5 w-5" /> {t("dashboard.iTook")}
         </BigButton>
         <BigButton variant="outline" onClick={() => setView("missed")} disabled={!currentDose}>
-          <RefreshCw className="mr-2 h-5 w-5" /> I missed this dose
+          <RefreshCw className="mr-2 h-5 w-5" /> {t("dashboard.iMissed")}
         </BigButton>
         <BigButton variant="ghost" onClick={() => setView("help")}>
-          <HelpCircle className="mr-2 h-5 w-5" /> I need help
+          <HelpCircle className="mr-2 h-5 w-5" /> {t("dashboard.iNeedHelp")}
         </BigButton>
       </div>
 
       <div className="sd-card mt-6">
-        <h3 className="text-sm font-semibold">Settings</h3>
+        <h3 className="text-sm font-semibold">{t("dashboard.settings")}</h3>
         <div className="mt-3 space-y-2 text-sm">
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">Language</span>
+            <span className="text-muted-foreground">{t("common.language")}</span>
             <span className="font-semibold">{langLabel}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">Reminder</span>
+            <span className="text-muted-foreground">{t("common.reminder")}</span>
             <span className="inline-flex items-center gap-1.5 font-semibold">
-              {reminderInfo ? <reminderInfo.icon className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
-              {reminderInfo?.label ?? "—"}
+              <ReminderIcon className="h-3.5 w-3.5" />
+              {reminderLabel}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">Code</span>
+            <span className="text-muted-foreground">{t("common.code")}</span>
             <span className="font-semibold">{treatment.code}</span>
           </div>
         </div>
@@ -307,12 +411,12 @@ export default function Dashboard() {
 
       <div className="sd-card mt-4">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
-          <Heart className="h-4 w-4 text-primary" /> Treatment tips
+          <Heart className="h-4 w-4 text-primary" /> {t("dashboard.tipsTitle")}
         </h3>
         <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
-          <li>• Take with food and water.</li>
-          <li>• Stay hydrated throughout the day.</li>
-          <li>• Complete all doses even if you feel better.</li>
+          <li>• {t("dashboard.tip1")}</li>
+          <li>• {t("dashboard.tip2")}</li>
+          <li>• {t("dashboard.tip3")}</li>
         </ul>
       </div>
 
@@ -321,7 +425,7 @@ export default function Dashboard() {
           onClick={() => { setTreatment(null); navigate("/"); }}
           className="flex w-full items-center justify-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
         >
-          End treatment <ArrowRight className="h-3.5 w-3.5" />
+          {t("dashboard.endTreatment")} <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>
     </ShellHeader>
