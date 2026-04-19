@@ -106,7 +106,7 @@ export default function PharmacistFlow() {
         patientType,
         age: age ? Number(age) : undefined,
         weightKg: weight ? Number(weight) : undefined,
-        patientPhone: contactPhone,
+        patientPhone: contactPhone || undefined,
         firstDoseAt: firstAt.toISOString(),
         schedule,
         activatorRole: "pharmacist",
@@ -199,15 +199,19 @@ export default function PharmacistFlow() {
             <input value={existingCode} onChange={(e) => setExistingCode(e.target.value)} placeholder="SD-MAL-2024" className="mt-2 h-12 w-full rounded-xl border border-input bg-background px-3 text-base uppercase focus:border-primary focus:outline-none" />
           </div>
         )}
-        {codeMode === "generate" && generatedCode && (
+        {codeMode === "generate" && (
           <div className="sd-card sd-soft mt-4 text-center">
             <QrCode className="mx-auto h-16 w-16 text-primary" />
             <div className="mt-2 text-xs uppercase tracking-wide text-muted-foreground">{t("pharmacist.newCodeLabel")}</div>
-            <div className="mt-1 text-2xl font-bold tracking-wide text-primary">{generatedCode}</div>
+            <div className="mt-1 text-2xl font-bold tracking-wide text-primary">
+              {generatedCode || "Generating…"}
+            </div>
             <p className="mt-2 text-xs text-muted-foreground">{t("pharmacist.scanOrEnter")}</p>
           </div>
         )}
-        <div className="mt-6"><BigButton onClick={onCodeStep} disabled={!codeMode || (codeMode === "existing" && !existingCode) || (codeMode === "generate" && !generatedCode)}>{t("common.continue")}</BigButton></div>
+        <div className="mt-6"><BigButton onClick={onCodeStep} disabled={!codeMode || (codeMode === "existing" && !existingCode) || (codeMode === "generate" && !generatedCode)}>
+          {codeMode === "generate" && !generatedCode ? "Generating code…" : t("common.continue")}
+        </BigButton></div>
       </ShellHeader>
     );
 
@@ -288,8 +292,9 @@ export default function PharmacistFlow() {
       <ShellHeader title={t("pharmacist.review")} onBack={back} step={{ current: 7, total: 7 }}>
         <div className="sd-card space-y-3">
           <div>
-            <label className="text-sm font-medium">{t("pharmacist.patientContact")}</label>
-            <input value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="080..." className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
+            <label className="text-sm font-medium">{t("pharmacist.patientContact")} ({t("common.optional")})</label>
+            <input value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="080... (leave blank to let patient claim)" className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 text-base focus:border-primary focus:outline-none" />
+            <p className="mt-1.5 text-xs text-muted-foreground">If left blank, the patient will bind their own phone when they enter the code.</p>
           </div>
           <div>
             <label className="text-sm font-medium">{t("pharmacist.whatsappOptional")}</label>
@@ -307,7 +312,7 @@ export default function PharmacistFlow() {
           <Row label={t("common.code")} value={code} />
         </div>
 
-        <div className="mt-6"><BigButton onClick={activate} disabled={!contactPhone || busy}>{t("pharmacist.activate")}</BigButton></div>
+        <div className="mt-6"><BigButton onClick={activate} disabled={busy}>{t("pharmacist.activate")}</BigButton></div>
       </ShellHeader>
     );
   }
