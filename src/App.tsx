@@ -12,6 +12,7 @@ import DoctorFlow from "./pages/DoctorFlow.tsx";
 import Dashboard from "./pages/Dashboard.tsx";
 import Auth from "./pages/Auth.tsx";
 import AdminReminders from "./pages/AdminReminders.tsx";
+import Portal from "./pages/Portal.tsx";
 import RequireAuth from "@/components/RequireAuth";
 import { TreatmentProvider } from "@/lib/treatmentStore";
 import { AuthProvider } from "@/lib/auth";
@@ -53,6 +54,14 @@ const App = () => (
                 element={
                   <RequireAuth>
                     <AdminReminders />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/portal"
+                element={
+                  <RequireAuth>
+                    <Portal />
                   </RequireAuth>
                 }
               />
