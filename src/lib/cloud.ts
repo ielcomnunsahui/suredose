@@ -175,6 +175,35 @@ function rowToTreatment(row: any): Treatment {
   };
 }
 
+// ===== Bulk: generate N unbound treatment codes for clinic printing =====
+export async function bulkGenerateCodes(args: {
+  drug: Drug;
+  count: number;
+  prefix: string;
+  activatorRole: "pharmacist" | "doctor";
+}): Promise<string[]> {
+  const { data: userData } = await supabase.auth.getUser();
+  if (!userData.user) throw new Error("Not authenticated");
+
+  const codes: string[] = [];
+  for (let i = 0; i < args.count; i++) {
+    const code = await generateUniqueCode(args.prefix);
+    const totalDoses = args.drug.totalDoses;
+    await createTreatmentCloud({
+      drug: args.drug,
+      code,
+      dosePerIntake: args.drug.defaultDosePerIntake,
+      frequencyHours: args.drug.defaultFrequencyHours,
+      durationDays: args.drug.defaultDurationDays,
+      totalDoses,
+      schedule: [],
+      activatorRole: args.activatorRole,
+    });
+    codes.push(code);
+  }
+  return codes;
+}
+
 export async function generateUniqueCode(prefix = "MAL"): Promise<string> {
   for (let i = 0; i < 5; i++) {
     const n = Math.floor(1000 + Math.random() * 9000);
