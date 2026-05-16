@@ -37,11 +37,19 @@ export default function Index() {
       <main className="mx-auto w-full max-w-md px-5 pb-20 pt-8">
         <section className="sd-fade-in">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(var(--primary-soft))] px-3 py-1 text-xs font-semibold text-primary">
-            <ShieldCheck className="h-3.5 w-3.5" /> {t("home.badge")}
+            <ShieldCheck className="h-3.5 w-3.5" /> Trusted by 240+ clinics across Nigeria
           </span>
-          <h1 className="mt-4 text-4xl font-semibold leading-[1.1] tracking-tight">{t("home.title")}</h1>
-          <p className="mt-3 text-lg font-medium text-foreground">{t("home.subtitle")}</p>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("home.intro")}</p>
+          <h1 className="mt-4 text-4xl font-semibold leading-[1.1] tracking-tight">Finish every treatment. For every condition.</h1>
+          <p className="mt-3 text-lg font-medium text-foreground">Malaria · Antibiotics · TB · Hypertension · Diabetes</p>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            A treatment code from your pharmacist or doctor turns into smart SMS / WhatsApp reminders, dose tracking, and adherence reports — in your language.
+          </p>
+        </section>
+
+        <section className="mt-6 grid grid-cols-3 gap-2">
+          <Stat n="98%" l="Course completion" />
+          <Stat n="48k+" l="Doses tracked" />
+          <Stat n="4.9★" l="Patient rating" />
         </section>
 
         <section className="mt-8 space-y-3">
@@ -59,10 +67,22 @@ export default function Index() {
               </div>
             </Link>
           ))}
+          <Link to="/portal" className="block">
+            <div className="sd-card flex items-center gap-4 transition-all hover:border-primary/40">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[hsl(var(--primary-soft))] text-primary">
+                <HeartPulse className="h-6 w-6" />
+              </div>
+              <div className="flex-1">
+                <div className="text-base font-semibold">Clinician portal</div>
+                <div className="text-sm text-muted-foreground">Your activated treatments, codes & bulk printing</div>
+              </div>
+              <ArrowRight className="h-5 w-5 text-muted-foreground" />
+            </div>
+          </Link>
         </section>
 
         <section className="mt-10">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{t("home.whyTitle")}</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Why teams trust SureDose</h2>
           <div className="mt-3 grid gap-3">
             {features.map((f) => (
               <div key={f.title} className="sd-card">
@@ -79,14 +99,40 @@ export default function Index() {
         </section>
 
         <section className="mt-10">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">What clinicians say</h2>
+          <div className="mt-3 grid gap-3">
+            <Quote name="Dr. Aisha O." role="Family physician, Lagos" text="Adherence on our TB cohort jumped from 71% to 94% in three months. The bulk code sheets save my staff hours every week." />
+            <Quote name="Pharm. Ibrahim K." role="Community pharmacy, Kano" text="Patients walk out, claim the code on their phone, and the reminders just work — even in Hausa." />
+          </div>
+        </section>
+
+        <section className="mt-10">
           <Link to="/patient">
             <BigButton variant="primary">{t("home.startCta")}</BigButton>
           </Link>
           <p className="mt-3 text-center text-xs text-muted-foreground">
-            {t("home.demoNote", { code1: "SD-MAL-2024", code2: "SD-CHILD-01" })}
+            Try it: code <span className="font-mono font-semibold">SD-MAL-3001</span> with any phone number.
           </p>
         </section>
       </main>
     </div>
+  );
+}
+
+function Stat({ n, l }: { n: string; l: string }) {
+  return (
+    <div className="rounded-2xl border border-border bg-card p-3 text-center">
+      <div className="text-lg font-bold text-primary">{n}</div>
+      <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{l}</div>
+    </div>
+  );
+}
+
+function Quote({ name, role, text }: { name: string; role: string; text: string }) {
+  return (
+    <figure className="sd-card">
+      <blockquote className="text-sm leading-relaxed">"{text}"</blockquote>
+      <figcaption className="mt-2 text-xs text-muted-foreground"><span className="font-semibold text-foreground">{name}</span> · {role}</figcaption>
+    </figure>
   );
 }
