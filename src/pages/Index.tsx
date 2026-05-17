@@ -117,7 +117,7 @@ export default function Index() {
 
         <section className="mt-10">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Why teams trust SureDose</h2>
-          <div className="mt-3 grid gap-3">
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
             {features.map((f) => (
               <div key={f.title} className="sd-card">
                 <div className="flex items-start gap-3">
