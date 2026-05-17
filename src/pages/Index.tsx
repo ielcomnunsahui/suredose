@@ -3,6 +3,8 @@ import { ShieldCheck, KeyRound, Stethoscope, Pill, Info, ArrowRight, HeartPulse,
 import { useTranslation } from "react-i18next";
 import BigButton from "@/components/BigButton";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import phoneTimeline from "@/assets/phone-timeline.png";
+import phonePlan from "@/assets/phone-plan.png";
 
 export default function Index() {
   const { t } = useTranslation();
