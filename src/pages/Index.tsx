@@ -134,7 +134,7 @@ export default function Index() {
 
         <section className="mt-10">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">What clinicians say</h2>
-          <div className="mt-3 grid gap-3">
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
             <Quote name="Dr. Aisha O." role="Family physician, Lagos" text="Adherence on our TB cohort jumped from 71% to 94% in three months. The bulk code sheets save my staff hours every week." />
             <Quote name="Pharm. Ibrahim K." role="Community pharmacy, Kano" text="Patients walk out, claim the code on their phone, and the reminders just work — even in Hausa." />
           </div>
