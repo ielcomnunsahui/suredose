@@ -86,7 +86,7 @@ export default function Index() {
           <Stat n="4.9★" l="Patient rating" />
         </section>
 
-        <section className="mt-8 space-y-3">
+        <section className="mt-8 grid gap-3 md:grid-cols-2">
           {actions.map((a) => (
             <Link key={a.to} to={a.to} className="block">
               <div className="sd-card flex items-center gap-4 transition-all hover:border-primary/40">
