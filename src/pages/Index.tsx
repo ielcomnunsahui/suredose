@@ -25,7 +25,7 @@ export default function Index() {
 
   return (
     <div className="min-h-screen sd-gradient">
-      <header className="mx-auto flex w-full max-w-md items-center justify-between px-5 pt-6">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 pt-6">
         <div className="flex items-center gap-1.5">
           <ShieldCheck className="h-6 w-6 text-primary" />
           <span className="text-base font-semibold">{t("common.appName")}</span>
@@ -36,19 +36,51 @@ export default function Index() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-md px-5 pb-20 pt-8">
-        <section className="sd-fade-in">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(var(--primary-soft))] px-3 py-1 text-xs font-semibold text-primary">
-            <ShieldCheck className="h-3.5 w-3.5" /> Trusted by 240+ clinics across Nigeria
-          </span>
-          <h1 className="mt-4 text-4xl font-semibold leading-[1.1] tracking-tight">Finish every treatment. For every condition.</h1>
-          <p className="mt-3 text-lg font-medium text-foreground">Malaria · Antibiotics · TB · Hypertension · Diabetes</p>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            A treatment code from your pharmacist or doctor turns into smart SMS / WhatsApp reminders, dose tracking, and adherence reports — in your language.
-          </p>
+      <main className="mx-auto w-full max-w-6xl px-5 pb-20 pt-8">
+        <section className="sd-fade-in grid items-center gap-10 md:grid-cols-2 md:gap-12 md:pt-6">
+          <div className="order-2 md:order-1">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(var(--primary-soft))] px-3 py-1 text-xs font-semibold text-primary">
+              <ShieldCheck className="h-3.5 w-3.5" /> Trusted by 240+ clinics across Nigeria
+            </span>
+            <h1 className="mt-4 text-4xl font-semibold leading-[1.05] tracking-tight md:text-6xl">Finish every treatment. For every condition.</h1>
+            <p className="mt-3 text-lg font-medium text-foreground">Malaria · Antibiotics · TB · Hypertension · Diabetes</p>
+            <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground md:text-base">
+              A treatment code from your pharmacist or doctor turns into smart SMS / WhatsApp reminders, dose tracking, and adherence reports — in your language.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link to="/patient">
+                <BigButton variant="primary" fullWidth={false} className="px-8">{t("home.startCta")}</BigButton>
+              </Link>
+              <Link to="/portal">
+                <BigButton variant="outline" fullWidth={false} className="px-8">Clinician portal</BigButton>
+              </Link>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Try it: code <span className="font-mono font-semibold">SD-MAL-3001</span> with any phone number.
+            </p>
+          </div>
+
+          <div className="relative order-1 mx-auto h-[420px] w-full max-w-md md:order-2 md:h-[580px]">
+            <div className="absolute right-6 top-4 h-56 w-56 rounded-full bg-primary/85 md:right-10 md:h-80 md:w-80" aria-hidden />
+            <div className="absolute -bottom-2 left-0 h-36 w-36 rounded-full bg-[hsl(var(--primary-soft))] md:h-52 md:w-52" aria-hidden />
+            <img
+              src={phonePlan}
+              alt="SureDose treatment plan with active medication and dose reminders"
+              width={1024}
+              height={1536}
+              className="absolute left-0 top-6 h-[330px] w-auto rotate-[-6deg] drop-shadow-2xl md:h-[480px]"
+            />
+            <img
+              src={phoneTimeline}
+              alt="SureDose daily timeline showing taken and upcoming doses"
+              width={1024}
+              height={1536}
+              className="absolute bottom-0 right-0 h-[360px] w-auto rotate-[5deg] drop-shadow-2xl md:h-[510px]"
+            />
+          </div>
         </section>
 
-        <section className="mt-6 grid grid-cols-3 gap-2">
+        <section className="mt-10 grid grid-cols-3 gap-3 md:max-w-2xl">
           <Stat n="98%" l="Course completion" />
           <Stat n="48k+" l="Doses tracked" />
           <Stat n="4.9★" l="Patient rating" />
